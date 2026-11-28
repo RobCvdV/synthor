@@ -20,7 +20,7 @@ import { completeDoc } from './completeDoc'
 /**
  * Bump when the on-disk shape changes; add a matching `migrate` case.
  */
-export const CURRENT_SCHEMA_VERSION = 18
+export const CURRENT_SCHEMA_VERSION = 19
 
 export interface SongMeta {
   name: string
@@ -125,6 +125,9 @@ export function migrate(raw: unknown): SongFile {
 
   // v17→v18: a song may carry its game settings (`doc.game`). No data conversion, same reason.
 
+  // v18→v19: osc and LFO squares are a fixed 50%; ones saved with another width become pulses.
+  if (version < 19) raw = upgradeV18toV19(raw)
+
   // v1→v1 migration: when the stereo output was added (commit b3917fc), the
   // output module's inlet changed from 'in' to 'inL'. Old modular instruments
   // with connections targeting 'in' would silently produce silence because
@@ -186,6 +189,38 @@ function assertShape(raw: unknown): asserts raw is SongFile {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+/** Old osc and LFO waveform indexes: 'square' honoured the saved width, like 'pulse'. */
+const SQUARE_TO_PULSE: Record<string, { square: number; pulse: number }> = {
+  osc: { square: 1, pulse: 4 },
+  lfo: { square: 3, pulse: 4 },
+}
+
+/**
+ * v18→v19: the osc and LFO 'square' became a fixed 50% (the osc's a band-limited
+ * blep). It used to play the saved pulse width, which the editor only shows for
+ * 'pulse' — so a square saved with another width becomes the pulse it sounded like.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function upgradeV18toV19(raw: any): any {
+  const doc = raw.doc
+  if (!doc || !isRecord(doc.entities) || !isRecord(doc.entities.instruments)) return raw
+  const instruments = Object.fromEntries(Object.entries(doc.entities.instruments).map(([id, inst]) => {
+    if (!isRecord(inst) || inst.kind !== 'modular' || !isRecord(inst.modules)) return [id, inst]
+    const modules = Object.fromEntries(Object.entries(inst.modules).map(([mid, m]) => {
+      if (!isRecord(m) || typeof m.type !== 'string' || !isRecord(m.params)) return [mid, m]
+      const map = SQUARE_TO_PULSE[m.type]
+      if (!map) return [mid, m]
+      const { waveform, pulseWidth } = m.params as Record<string, unknown>
+      const square = typeof waveform === 'number' && Math.round(waveform) === map.square
+      const width = typeof pulseWidth === 'number' ? pulseWidth : 0.5
+      if (!square || Math.abs(width - 0.5) < 1e-6) return [mid, m]
+      return [mid, { ...m, params: { ...m.params, waveform: map.pulse } }]
+    }))
+    return [id, { ...inst, modules }]
+  }))
+  return { ...raw, schemaVersion: 19, doc: { ...doc, entities: { ...doc.entities, instruments } } }
 }
 
 /** v11→v12: backfill the live voice count on modular instruments. */

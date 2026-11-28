@@ -79,7 +79,7 @@ describe('song serialization', () => {
       stingers: { unlock: { instrument: instrument.name, notes: [69, 76], at: 'beat', rows: 2 } },
     }
     const restored = deserializeSong(serializeSong(makeSongFile(doc, META)))
-    expect(restored.schemaVersion).toBe(18)
+    expect(restored.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
     expect(restored.doc.game).toEqual(doc.game)
   })
 
@@ -344,6 +344,46 @@ describe('migration v15→v16 — single cycles', () => {
     expect(samples[cycle.id].cycleLength).toBe(8000)
     expect(samples[hit.id].cycleLength).toBeUndefined()
     expect(samples[small.id].cycleLength).toBeUndefined()
+  })
+})
+
+describe('migration v18→v19 — squares that played a width become pulses', () => {
+  it('turns osc and LFO squares saved with a width other than 50% into pulses', () => {
+    const doc = createDefaultDoc()
+    const inst = newModularInstrument('Synth')
+    const mod = (type: 'osc' | 'lfo' | 'dxop', params: Record<string, number>) => ({ type, params, pos: { x: 0, y: 0 } })
+    Object.assign(inst.modules, {
+      sq: { id: 'sq', ...mod('osc', { waveform: 1, pulseWidth: 0.25 }) },
+      sq50: { id: 'sq50', ...mod('osc', { waveform: 1, pulseWidth: 0.5 }) },
+      sqDefault: { id: 'sqDefault', ...mod('osc', { waveform: 1 }) },
+      saw: { id: 'saw', ...mod('osc', { waveform: 0, pulseWidth: 0.25 }) },
+      lfoSq: { id: 'lfoSq', ...mod('lfo', { waveform: 3, pulseWidth: 0.8 }) },
+      lfoTri: { id: 'lfoTri', ...mod('lfo', { waveform: 1, pulseWidth: 0.8 }) },
+      // The DX operator's square was always 50%: untouched.
+      dx: { id: 'dx', ...mod('dxop', { waveform: 2, pulseWidth: 0.25 }) },
+    })
+    doc.entities.instruments[inst.id] = inst
+    const result = migrate(JSON.parse(JSON.stringify({ schemaVersion: 18, meta: META, doc })))
+    expect(result.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
+    const wf = (id: string) => (result.doc.entities.instruments[inst.id] as typeof inst).modules[id].params.waveform
+    expect(wf('sq')).toBe(4)
+    expect(wf('sq50')).toBe(1)
+    expect(wf('sqDefault')).toBe(1)
+    expect(wf('saw')).toBe(0)
+    expect(wf('lfoSq')).toBe(4)
+    expect(wf('lfoTri')).toBe(1)
+    expect(wf('dx')).toBe(2)
+    // The width the square played is kept, now driving the pulse.
+    expect((result.doc.entities.instruments[inst.id] as typeof inst).modules.sq.params.pulseWidth).toBe(0.25)
+  })
+
+  it('leaves current files alone', () => {
+    const doc = createDefaultDoc()
+    const inst = newModularInstrument('Synth')
+    inst.modules.sq = { id: 'sq', type: 'osc', params: { waveform: 1, pulseWidth: 0.25 }, pos: { x: 0, y: 0 } }
+    doc.entities.instruments[inst.id] = inst
+    const result = migrate(JSON.parse(JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION, meta: META, doc })))
+    expect((result.doc.entities.instruments[inst.id] as typeof inst).modules.sq.params.waveform).toBe(1)
   })
 })
 
