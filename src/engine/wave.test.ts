@@ -3,7 +3,7 @@ import OfflineRenderer from '@elemaudio/offline-renderer'
 import { el } from '@elemaudio/core'
 import { compileModular } from './modular'
 import type { SampleMeta } from './instruments'
-import { buildWavetableMips, wavetableMipKey } from './wavetableMips'
+import { buildWavetableMips, wavetableMipKey, wavetableTables } from './wavetableMips'
 import { DEFAULT_EFFECT_SETTINGS, MASTER_CHANNEL_ID, type ModularInstrument } from '../domain/types'
 
 /** A 0.25 s single cycle, declared as such. */
@@ -298,7 +298,7 @@ describe('wave module band-limited tables', () => {
   const SR = 44100
   const withMips = (meta: SampleMeta, size: number): SampleMeta => ({
     ...meta,
-    mipKeys: new Set(Array.from({ length: meta.channels }, (_, c) => wavetableMipKey(meta.hash, size, c))),
+    tables: wavetableTables(new Set(Array.from({ length: meta.channels }, (_, c) => wavetableMipKey(meta.hash, size, c)))),
   })
 
   async function renderWith(inst: ModularInstrument, freqHz: number, meta: SampleMeta, vfs: Record<string, Float32Array>, blocks = 24): Promise<Float32Array> {
@@ -342,9 +342,25 @@ describe('wave module band-limited tables', () => {
   })
 
   it('reads the raw cycle until the tables are in', () => {
-    const nodes = collect(compile(makeWavePatch({}), 440, [{ ...META_SAW, mipKeys: new Set(['other']) }]).left)
+    const nodes = collect(compile(makeWavePatch({}), 440, [{ ...META_SAW, tables: wavetableTables(new Set(['other'])) }]).left)
     expect(nodes.some((n) => n.kind === 'wtosc')).toBe(false)
     expect(nodes.some((n) => n.kind === 'mc.table')).toBe(true)
+  })
+
+  it('reports the tables it builds — the right channel only once outR is read', () => {
+    const stereo: SampleMeta = { ...META_SAW, channels: 2 }
+    const usedBy = (inst: ModularInstrument) => {
+      const tables = wavetableTables()
+      compile(inst, 440, [{ ...stereo, tables }])
+      return [...tables.used.keys()].sort()
+    }
+    expect(usedBy(makeWavePatch({}))).toEqual(['sawhash:wt:2048:c0'])
+    expect(usedBy(makeWavePatch({}, {
+      connections: { c5: { id: 'c5', from: { moduleId: 'wv', port: 'outR' }, to: { moduleId: 'out', port: 'inR' }, gain: 1 } },
+    }))).toEqual(['sawhash:wt:2048:c0', 'sawhash:wt:2048:c1'])
+    // A wave module nothing listens to builds nothing, so it wants no tables.
+    expect(usedBy(makeWavePatch({}, { connections: { c2: { id: 'c2', from: { moduleId: 'note', port: 'freq' }, to: { moduleId: 'out', port: 'inL' }, gain: 1 } } }))).toEqual([])
+    expect(usedBy(makeWavePatch({ cycle: 3 }))).toEqual(['sawhash:wt:512:c0'])
   })
 
   it('keeps a high note free of the aliases the raw cycle folds back', async () => {

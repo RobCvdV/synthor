@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react'
 import { AudioHost, OUTPUT_WARMUP_MS } from '../audio/host'
-import { buildSampleMeta, compileGraph, type DecodedSize } from '../engine/compile'
+import { compileGraph, type DecodedSize } from '../engine/compile'
 import { buildArrangement, resolveStep, type StepRef } from '../engine/arrangement'
 import { buildPlaybackData, slicePlaybackData, type PlaybackData } from '../player/playbackData'
 import { trackMuteValues } from '../player/cues'
 import { buildTxSeqData } from '../player/txSeqData'
 import { syncSamplesToVfs } from '../audio/vfsLoader'
 import { createWavetableVfs } from '../audio/wavetableVfs'
-import { wavetableMipRequests } from '../engine/wavetableMips'
+import { wavetableTables } from '../engine/wavetableMips'
+import { decodePcm } from '../audio/vfsDecode'
+import { readSampleAsset } from '../persist/sampleStorage'
 import { withAudition } from '../engine/audition'
 import { syncAudition } from './auditionSync'
 import { computeSlotLayouts } from '../engine/voiceSlotLayout'
@@ -103,8 +105,17 @@ export function useEngine(): AudioHost {
       return o ? { ...l1SumsRef.current, [o.key]: audition.l1() ?? 0 } : l1SumsRef.current
     }
     const engineDoc = () => withAudition(useDocStore.getState().doc, audition.override())
-    // Band-limited tables for the wave modules, built from the decoded samples.
-    const mips = createWavetableVfs(host, () => schedule())
+    // Band-limited tables for the wave modules the graph uses, decoded from storage on demand.
+    const mips = createWavetableVfs(
+      host,
+      async (hash) => {
+        const raw = await readSampleAsset(useProjectStore.getState().slug, hash)
+        return raw ? decodePcm(raw) : null
+      },
+      () => schedule(),
+    )
+    /** The table revision the live graph was compiled with, once it has rendered. */
+    let renderedMipsRev = -1
     const loadedHashes = () => {
       const o = audition.override()
       return o ? new Set([...vfsLoadedRef.current, o.key]) : vfsLoadedRef.current
@@ -248,8 +259,9 @@ export function useEngine(): AudioHost {
       await setTxSeq({ cmd, dataPath: dataKey })
       rowOffsetRef.current = offset
 
-      // Safe now: the node holds the new data; drop superseded uploads.
-      void host.pruneVfs().then(() => mips.invalidate())
+      // Safe now: the node holds the new data; drop superseded uploads. Not
+      // while new tables wait for the graph that uses them: a prune would drop them.
+      if (!mips.busy() && renderedMipsRev === mips.revision()) void host.pruneVfs().then(() => mips.pruned())
     }
 
     const render = () => {
@@ -268,14 +280,13 @@ export function useEngine(): AudioHost {
           useAudioStore.getState().setStatus('warming')
           const seq = ++vfsSeqRef.current
           vfsSyncRef.current = syncSamplesToVfs(host, samples, slug).then(
-            ({ loaded, l1Sums, decodedSizes, pcm }) => {
+            ({ loaded, l1Sums, decodedSizes }) => {
               // A newer sync has started: its result (and pending promise) wins.
               if (seq !== vfsSeqRef.current) return
               vfsSyncRef.current = null
               vfsLoadedRef.current = loaded
               l1SumsRef.current = l1Sums
               decodedSizesRef.current = decodedSizes
-              mips.setPcm(pcm)
               useDocStore.getState().setVfsLoaded(loaded)
               // Samples compiled while still loading were silenced; recompile now they are in.
               schedule()
@@ -315,7 +326,6 @@ export function useEngine(): AudioHost {
       }
 
       const doRecompile = () => {
-        mips.want(wavetableMipRequests(doc, buildSampleMeta(doc.entities.samples, loadedHashes(), undefined, decodedSizesRef.current)))
         const { playing, startRow, playEpoch } = useTransportStore.getState()
         const { bpm, linesPerBeat } = doc.tempo
         const { playMode, currentStep } = useAppStore.getState()
@@ -339,6 +349,8 @@ export function useEngine(): AudioHost {
 
           host.paramRefs.clear()
 
+          const tables = wavetableTables(mips.keys())
+          const tablesRev = mips.revision()
           const stereo = compileGraph(doc, {
             rowHz: rowHz(bpm, linesPerBeat),
             playing: playing ? 1 : 0,
@@ -347,7 +359,7 @@ export function useEngine(): AudioHost {
             vfsLoadedHashes: loadedHashes(),
             l1Sums: auditionL1Sums(),
             decodedSizes: decodedSizesRef.current,
-            wavetableMips: mips.keys(),
+            wavetables: tables,
             midiCcValues: useMidiStore.getState().ccValues,
             paramRefs: host.paramRefs,
             ccBindings: host.ccBindings,
@@ -358,6 +370,8 @@ export function useEngine(): AudioHost {
           })
           renderSettleRef.current = host.render(stereo)
           renderSettleRef.current.then(markAudioReady)
+          renderSettleRef.current.then(() => { renderedMipsRev = tablesRev })
+          mips.want(tables.used.values())
           applyMuteRefs()
         }
 

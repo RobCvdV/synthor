@@ -1,14 +1,17 @@
 import type { SampleEntity } from '../domain/types'
 import type { DecodedSize } from '../engine/compile'
 import type { AudioHost } from './host'
-import { WAVETABLE_MAX_FRAMES } from '../domain/moduleDefs'
 
 export interface DecodedSamples {
   loaded: Set<string>
   l1Sums: Record<string, number>
   decodedSizes: Record<string, DecodedSize>
-  /** Decoded channels of the samples short enough to be wavetables, by hash. */
-  pcm: Map<string, Float32Array[]>
+}
+
+/** Decode encoded audio into one Float32Array per channel (at the shared context's rate). */
+export async function decodePcm(raw: ArrayBuffer): Promise<Float32Array[]> {
+  const buffer = await sharedCtx().decodeAudioData(raw.slice(0))
+  return Array.from({ length: buffer.numberOfChannels }, (_, ch) => new Float32Array(buffer.getChannelData(ch)))
 }
 
 /** Shared AudioContext reused for all VFS decoding — avoids hitting browser limits. */
@@ -38,7 +41,6 @@ export async function decodeSamplesToVfs(
   read: (hash: string) => Promise<ArrayBuffer | null | undefined>,
 ): Promise<DecodedSamples> {
   const vfs: Record<string, Float32Array | Float32Array[]> = {}
-  const pcm = new Map<string, Float32Array[]>()
   const loaded = new Set<string>()
   const l1Sums: Record<string, number> = {}
   const decodedSizes: Record<string, DecodedSize> = {}
@@ -72,11 +74,6 @@ export async function decodeSamplesToVfs(
         }
         vfs[s.hash] = chData
       }
-      // Short enough to be a wavetable: keep a copy to build its band-limited
-      // tables from (the upload hands the arrays over to the audio thread).
-      if (buffer.length <= WAVETABLE_MAX_FRAMES) {
-        pcm.set(s.hash, Array.from({ length: buffer.numberOfChannels }, (_, ch) => new Float32Array(buffer.getChannelData(ch))))
-      }
       loaded.add(s.hash)
     } catch (err) {
       console.error('Failed to decode sample for VFS:', s.name, err)
@@ -87,5 +84,5 @@ export async function decodeSamplesToVfs(
     await host.updateVfs(vfs)
   }
 
-  return { loaded, l1Sums, decodedSizes, pcm }
+  return { loaded, l1Sums, decodedSizes }
 }

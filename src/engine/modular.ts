@@ -118,6 +118,8 @@ export function compileModular(
   rowHzNode: NodeRepr_t | number = 8,
 ): StereoOut {
   const memo = new Map<string, Node>()
+  /** Outlets built only when something reads them (e.g. a wave module's outR). */
+  const lazyOutlets = new Map<string, () => Node>()
   const visiting = new Set<string>()
 
   // Param refs use instrument-scoped keys so ALL voices/tracks sharing this
@@ -151,8 +153,19 @@ export function compileModular(
 
   function evalModule(id: string, outletPort?: string): Node {
     // Stereo ports: check the specifically-keyed cache first (e.g. 'modId:outR').
+    const portOf = (): Node | undefined => {
+      const k = `${id}:${outletPort}`
+      const cached = memo.get(k)
+      if (cached !== undefined) return cached
+      const lazy = lazyOutlets.get(k)
+      if (!lazy) return undefined
+      lazyOutlets.delete(k)
+      const built = lazy()
+      memo.set(k, built)
+      return built
+    }
     if (outletPort && outletPort !== 'outL') {
-      const portCache = memo.get(`${id}:${outletPort}`)
+      const portCache = portOf()
       if (portCache !== undefined) return portCache
     }
     // Default cache (left / only channel).
@@ -169,7 +182,7 @@ export function compileModular(
 
     // After render, the reverb module may have stored a stereo pair — pick it up.
     if (outletPort && outletPort !== 'outL') {
-      const portResult = memo.get(`${id}:${outletPort}`)
+      const portResult = portOf()
       if (portResult !== undefined) return portResult
     }
 
@@ -764,22 +777,26 @@ export function compileModular(
         const posRef = kconst(key('position'), p.position ?? 0)
         const position = () => el.min(1, el.max(0, posIn === null ? posRef : el.add(posRef, posIn)))
 
-        let ch: NodeRepr_t[]
-        const mipKeys = Array.from({ length: meta.channels }, (_, c) => wavetableMipKey(meta.hash, size, c))
-        if (mipKeys.every((k) => meta.mipKeys?.has(k))) {
-          // Band-limited tables are in: one native node per channel does the
-          // phase, octave levels and frame morph.
-          ch = mipKeys.map((path) => wtoscTable(path, rate, {
-            phase: phaseShift,
-            ...(sync === null ? {} : { reset: toNode(sync) }),
-            ...(count > 1 ? { position: position() } : {}),
-          }))
-        } else {
-          // Raw cycles until the tables are built (and for auditioned audio, which has none).
-          ch = rawWaveRead(m.id, meta, size, count, rate, sync, phaseShift, position)
+        // Per channel: the band-limited tables once they're in (one native node
+        // does the phase, octave levels and frame morph), else the raw cycle —
+        // until they're built, and for auditioned audio, which has none. Each
+        // channel built reports its tables, so only those get built.
+        let raw: NodeRepr_t[] | null = null
+        const channel = (c: number): NodeRepr_t => {
+          const path = wavetableMipKey(meta.hash, size, c)
+          meta.tables?.used.set(path, { key: path, hash: meta.hash, size, channel: c })
+          if (meta.tables?.loaded.has(path)) {
+            return wtoscTable(path, rate, {
+              phase: phaseShift,
+              ...(sync === null ? {} : { reset: toNode(sync) }),
+              ...(count > 1 ? { position: position() } : {}),
+            })
+          }
+          raw ??= rawWaveRead(m.id, meta, size, count, rate, sync, phaseShift, position)
+          return raw[c]
         }
-        const outL = el.mul(ch[0], gain)
-        if (meta.channels === 2) memo.set(`${m.id}:outR`, el.mul(ch[1], gain))
+        const outL = el.mul(channel(0), gain)
+        if (meta.channels === 2) lazyOutlets.set(`${m.id}:outR`, () => el.mul(channel(1), gain))
         else memo.set(`${m.id}:outR`, outL)
         return outL
       }

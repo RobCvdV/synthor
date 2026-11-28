@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MIP_LEVELS, buildWavetableMips, mipLayout, wavetableMipKey, wavetableMipLength, wavetableMipRequests } from './wavetableMips'
-import type { SampleMeta } from './instruments'
-import { createDefaultDoc } from '../domain/factory'
-import { DEFAULT_EFFECT_SETTINGS, MASTER_CHANNEL_ID, type Doc, type ModularInstrument } from '../domain/types'
+import { MIP_LEVELS, buildWavetableMips, mipLayout, wavetableMipKey, wavetableMipLength } from './wavetableMips'
 
 const HEADER = 4 + 2 * MIP_LEVELS
 
@@ -95,36 +92,5 @@ describe('buildWavetableMips', () => {
   it('keys one table set per sample, cycle size and channel', () => {
     expect(wavetableMipKey('abc', 2048, 1)).toBe('abc:wt:2048:c1')
     expect(wavetableMipKey('abc', 300.50004, 0)).toBe('abc:wt:300.5:c0')
-  })
-})
-
-describe('wavetableMipRequests', () => {
-  const wave = (id: string, sampleId: string, cycle = 0) => ({ id, type: 'wave' as const, params: { cycle }, sampleId, pos: { x: 0, y: 0 } })
-  const docWith = (modules: Record<string, ReturnType<typeof wave>>): Doc => {
-    const doc = createDefaultDoc()
-    const inst: ModularInstrument = {
-      id: 'wt', kind: 'modular', name: 'WT', modules, connections: {}, outputId: 'none',
-      effectSettings: { ...DEFAULT_EFFECT_SETTINGS }, channelId: MASTER_CHANNEL_ID, pan: 0,
-    }
-    return { ...doc, entities: { ...doc.entities, instruments: { ...doc.entities.instruments, wt: inst } } }
-  }
-  const meta: Record<string, SampleMeta> = {
-    table: { hash: 'h1', channels: 2, sampleRate: 44100, frames: 8192, cycleLength: 2048 },
-    loading: { hash: '', channels: 1, sampleRate: 44100, frames: 2048 },
-    long: { hash: 'h3', channels: 1, sampleRate: 44100, frames: 44100 },
-  }
-
-  it('asks for one table set per sample and cycle size, a key per channel', () => {
-    const requests = wavetableMipRequests(docWith({
-      a: wave('a', 'table'), b: wave('b', 'table'), c: wave('c', 'table', 3),
-    }), meta)
-    expect(requests).toEqual([
-      { hash: 'h1', size: 2048, keys: ['h1:wt:2048:c0', 'h1:wt:2048:c1'] },
-      { hash: 'h1', size: 512, keys: ['h1:wt:512:c0', 'h1:wt:512:c1'] },
-    ])
-  })
-
-  it('skips samples still loading and ones the wave module cannot play', () => {
-    expect(wavetableMipRequests(docWith({ a: wave('a', 'loading'), b: wave('b', 'long'), c: wave('c', 'missing') }), meta)).toEqual([])
   })
 })

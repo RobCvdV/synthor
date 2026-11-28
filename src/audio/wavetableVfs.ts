@@ -7,52 +7,65 @@ export interface WavetableVfsHost {
 }
 
 export interface WavetableVfs {
-  /** Table keys in the VFS for the wanted requests — pass to the compile. */
+  /** Table keys in the VFS that the last compile asked for — pass to the next compile. */
   keys(): ReadonlySet<string>
-  /** Bumps whenever `keys()` changes or a table already reported had to be
-   *  built again — a graph compiled before then may be playing silence. */
+  /** Bumps when `keys()` gains or loses tables a compile should pick up. */
   revision(): number
-  /** The decoded audio to build tables from (see `decodeSamplesToVfs`). */
-  setPcm(pcm: ReadonlyMap<string, Float32Array[]>): void
-  /** The tables the doc's wave modules can use; builds what's missing in the background. */
-  want(requests: WavetableMipRequest[]): void
-  /** The VFS may have lost tables (a prune): check it again. */
-  invalidate(): void
+  /** Whether tables are being built or uploaded right now. */
+  busy(): boolean
+  /** The tables the last compile's graph uses (`WavetableTables.used`); builds the missing ones. */
+  want(requests: Iterable<WavetableMipRequest>): void
+  /** After a VFS prune: forget the tables it dropped. No graph used them, so
+   *  nothing recompiles; a later compile that wants them again rebuilds them. */
+  pruned(): Promise<void>
   /** Wants `requests` and resolves once their tables are in (or can't be built). */
-  ensure(requests: WavetableMipRequest[]): Promise<void>
+  ensure(requests: Iterable<WavetableMipRequest>): Promise<void>
 }
 
 /**
- * Keeps the band-limited wave tables the doc needs in the VFS. It reconciles
- * against what the VFS actually holds, so tables a prune dropped are built
- * again. `onChange` fires when `keys()` changes — recompile then.
+ * Keeps the band-limited wave tables the graph uses in the VFS. Audio comes
+ * from `loadPcm` (decoded channels by sample hash), cached only for the samples
+ * a graph wants tables of. `onChange` fires when `keys()` changes in a way a
+ * compile should see — recompile then.
  */
-export function createWavetableVfs(host: WavetableVfsHost, onChange: () => void): WavetableVfs {
-  let pcm: ReadonlyMap<string, Float32Array[]> = new Map()
-  let wanted: WavetableMipRequest[] = []
-  let wantedSig = ''
+export function createWavetableVfs(
+  host: WavetableVfsHost,
+  loadPcm: (hash: string) => Promise<Float32Array[] | null>,
+  onChange: () => void,
+): WavetableVfs {
+  const pcm = new Map<string, Promise<Float32Array[] | null>>()
+  let wanted = new Map<string, WavetableMipRequest>()
   let keys: ReadonlySet<string> = new Set()
   let rev = 0
   let running: Promise<void> | null = null
   let again = false
 
+  const audioOf = (hash: string) => {
+    let p = pcm.get(hash)
+    if (!p) {
+      p = loadPcm(hash).catch((err) => {
+        console.error('[wavetableVfs] decoding failed:', err)
+        return null
+      })
+      pcm.set(hash, p)
+    }
+    return p
+  }
+
   const reconcile = async (): Promise<void> => {
     const present = await host.listVfs()
-    let rebuiltInUse = false
-    for (const r of wanted) {
-      if (r.keys.every((k) => present.has(k))) continue
-      const channels = pcm.get(r.hash)
-      if (!channels || channels.length < r.keys.length) continue
-      const upload: Record<string, Float32Array> = {}
-      r.keys.forEach((k, ch) => { upload[k] = buildWavetableMips(channels[ch], r.size) })
-      await host.updateVfs(upload)
-      if (r.keys.some((k) => keys.has(k))) rebuiltInUse = true
-      r.keys.forEach((k) => present.add(k))
+    for (const r of wanted.values()) {
+      if (present.has(r.key)) continue
+      const channels = await audioOf(r.hash)
+      const data = channels?.[r.channel]
+      if (!data) continue
+      await host.updateVfs({ [r.key]: buildWavetableMips(data, r.size) })
+      present.add(r.key)
       // Long tables take a while: let the UI breathe between them.
       await new Promise((res) => setTimeout(res, 0))
     }
-    const next = new Set(wanted.flatMap((r) => r.keys).filter((k) => present.has(k)))
-    if (rebuiltInUse || next.size !== keys.size || [...next].some((k) => !keys.has(k))) {
+    const next = new Set([...wanted.keys()].filter((k) => present.has(k)))
+    if (next.size !== keys.size || [...next].some((k) => !keys.has(k))) {
       keys = next
       rev++
       onChange()
@@ -78,26 +91,26 @@ export function createWavetableVfs(host: WavetableVfsHost, onChange: () => void)
     return running
   }
 
-  const setWanted = (requests: WavetableMipRequest[]): boolean => {
-    const sig = requests.map((r) => r.keys.join('+')).sort().join(',')
-    if (sig === wantedSig) return false
-    wanted = requests
-    wantedSig = sig
-    return true
+  const setWanted = (requests: Iterable<WavetableMipRequest>) => {
+    wanted = new Map([...requests].map((r) => [r.key, r]))
+    // Keep decoded audio only for samples still in use.
+    const hashes = new Set([...wanted.values()].map((r) => r.hash))
+    for (const h of pcm.keys()) if (!hashes.has(h)) pcm.delete(h)
   }
 
   return {
     keys: () => keys,
     revision: () => rev,
-    setPcm(next) {
-      pcm = next
-      void kick()
-    },
+    busy: () => running !== null,
     want(requests) {
-      if (setWanted(requests)) void kick()
+      setWanted(requests)
+      const missing = [...wanted.keys()].some((k) => !keys.has(k))
+      const extra = [...keys].some((k) => !wanted.has(k))
+      if (missing || extra) void kick()
     },
-    invalidate() {
-      void kick()
+    async pruned() {
+      const present = await host.listVfs()
+      keys = new Set([...keys].filter((k) => present.has(k)))
     },
     ensure(requests) {
       setWanted(requests)

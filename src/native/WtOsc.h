@@ -106,8 +106,13 @@ namespace elem
                 case Stairs: return (std::floor(t * 4.0) / 3.0) * 2.0 - 1.0;
                 case SoftSaw: {
                     // Saw with a 1/n^1.6 roll-off: rounder, less buzzy.
+                    static auto const gains = [] {
+                        std::array<double, 65> g {};
+                        for (int n = 1; n <= 64; ++n) g[n] = 1.0 / std::pow(n, 1.6);
+                        return g;
+                    }();
                     double y = 0;
-                    for (int n = 1; n <= 64; ++n) y += std::sin(twoPi * n * t) / std::pow(n, 1.6);
+                    for (int n = 1; n <= 64; ++n) y += std::sin(twoPi * n * t) * gains[n];
                     return y;
                 }
                 case Hollow: {
@@ -125,32 +130,55 @@ namespace elem
             }
         }
 
+        /** In-place iterative radix-2 FFT (size a power of two). `inverse` uses
+         *  e^{+i…} and does not scale. */
+        inline void fft(std::vector<double>& re, std::vector<double>& im, bool inverse)
+        {
+            size_t const n = re.size();
+            for (size_t i = 1, j = 0; i < n; ++i) {
+                size_t bit = n >> 1;
+                for (; j & bit; bit >>= 1) j ^= bit;
+                j ^= bit;
+                if (i < j) { std::swap(re[i], re[j]); std::swap(im[i], im[j]); }
+            }
+            double const sign = inverse ? 1.0 : -1.0;
+            for (size_t len = 2; len <= n; len <<= 1) {
+                double const ang = sign * 2.0 * M_PI / double(len);
+                double const wr = std::cos(ang), wi = std::sin(ang);
+                for (size_t i = 0; i < n; i += len) {
+                    double cr = 1.0, ci = 0.0;
+                    for (size_t k = 0; k < len / 2; ++k) {
+                        size_t const a = i + k, b = a + len / 2;
+                        double const tr = re[b] * cr - im[b] * ci;
+                        double const ti = re[b] * ci + im[b] * cr;
+                        re[b] = re[a] - tr; im[b] = im[a] - ti;
+                        re[a] += tr; im[a] += ti;
+                        double const nr = cr * wr - ci * wi;
+                        ci = cr * wi + ci * wr;
+                        cr = nr;
+                    }
+                }
+            }
+        }
+
         inline std::unique_ptr<Bank> buildBank(int shape)
         {
             // Oversample the time-domain shape so the analysis sees its edges sharply.
             constexpr int M = RAW_SIZE * 4;
-            std::vector<double> src(M);
-            for (int k = 0; k < M; ++k) src[k] = shapeAt(shape, (k + 0.5) / M);
-
-            // Harmonic n: y += re[n]·cos + im[n]·sin. A plain DFT via a rotating phasor.
-            std::vector<double> re(MAX_HARMONICS + 1, 0.0), im(MAX_HARMONICS + 1, 0.0);
+            std::vector<double> specRe(M), specIm(M, 0.0);
+            for (int k = 0; k < M; ++k) specRe[k] = shapeAt(shape, (k + 0.5) / M);
+            fft(specRe, specIm, false);
+            // Sampled at bin centres: undo the half-sample shift so harmonic n's phase is exact.
             for (int n = 1; n <= MAX_HARMONICS; ++n) {
-                double const w = 2.0 * M_PI * n / M;
-                double c = std::cos(w * 0.5), s = std::sin(w * 0.5);
-                double const dc = std::cos(w), ds = std::sin(w);
-                double accC = 0, accS = 0;
-                for (int k = 0; k < M; ++k) {
-                    accC += src[k] * c;
-                    accS += src[k] * s;
-                    double const nc = c * dc - s * ds;
-                    s = s * dc + c * ds;
-                    c = nc;
-                }
-                re[n] = 2.0 * accC / M;
-                im[n] = 2.0 * accS / M;
+                double const shift = M_PI * n / M;
+                double const c = std::cos(shift), s = std::sin(shift);
+                double const r = specRe[n] * c - specIm[n] * s;
+                double const i = specRe[n] * s + specIm[n] * c;
+                specRe[n] = r;
+                specIm[n] = i;
             }
 
-            // One table per distinct harmonic count, each at its own size.
+            // One table per distinct harmonic count, each at its own size (an inverse FFT).
             auto bank = std::make_unique<Bank>();
             auto& v = bank->view;
             std::vector<std::vector<double>> tables;
@@ -160,19 +188,13 @@ namespace elem
                 int const h = levelHarmonics(level);
                 if (h != lastHarmonics) {
                     int const n = levelSize(h);
-                    std::vector<double> y(n, 0.0);
+                    std::vector<double> yr(n, 0.0), yi(n, 0.0);
                     for (int k = 1; k <= h; ++k) {
-                        double const w = 2.0 * M_PI * k / n;
-                        double c = 1.0, s = 0.0;
-                        double const dc = std::cos(w), ds = std::sin(w);
-                        for (int i = 0; i < n; ++i) {
-                            y[i] += re[k] * c + im[k] * s;
-                            double const nc = c * dc - s * ds;
-                            s = s * dc + c * ds;
-                            c = nc;
-                        }
+                        yr[k] = 2.0 * specRe[k] / M;
+                        yi[k] = 2.0 * specIm[k] / M;
                     }
-                    tables.push_back(std::move(y));
+                    fft(yr, yi, true);
+                    tables.push_back(std::move(yr));
                     v.sizes[level] = n;
                     v.offsets[level] = offset;
                     offset += n + 1;
@@ -217,7 +239,9 @@ namespace elem
             return bank;
         }
 
-        /** The shared bank for a shape, built on first use. Never freed. */
+        /** The shared bank for a shape, built on first use. Never freed. Call
+         *  `prebuildBanks` at startup: on the web, properties are applied on the
+         *  audio thread, where a build would cost a dropout. */
         inline Bank const* bankFor(int shape)
         {
             static std::array<std::atomic<Bank const*>, NumShapes> banks {};
@@ -230,6 +254,12 @@ namespace elem
             banks[shape].store(built, std::memory_order_release);
             return built;
         }
+        /** Builds every built-in shape's bank, before audio runs. */
+        inline void prebuildBanks()
+        {
+            for (int shape = 0; shape < NumShapes; ++shape) bankFor(shape);
+        }
+
         /** Parses an uploaded table set; frames = 0 when the header doesn't fit. */
         inline TableView viewOf(float const* data, size_t length)
         {
@@ -339,7 +369,9 @@ namespace elem
                 int frameA = 0, frameB = 0;
                 float morph = 0;
                 if (position != nullptr) {
-                    double const at = std::clamp(double(position[i]), 0.0, 1.0) * (v.frames - 1);
+                    // Written so NaN lands on frame 0 rather than an undefined index.
+                    double const p = double(position[i]);
+                    double const at = (p > 0.0 ? std::min(p, 1.0) : 0.0) * (v.frames - 1);
                     frameA = std::min(int(at), v.frames - 1);
                     frameB = std::min(frameA + 1, v.frames - 1);
                     morph = float(at - frameA);
@@ -356,13 +388,11 @@ namespace elem
                 }
                 out[i] = FloatType(y);
 
-                // |inc| < 1 below Nyquist, so one step wraps at most once.
+                // Deep through-zero FM can step more than a cycle: wrap fully
+                // (the branch is almost never taken), and recover from NaN/inf.
                 phase += inc;
-                if (phase >= 1.0) phase -= 1.0;
-                else if (phase < 0.0) phase += 1.0;
+                if (!(phase >= 0.0 && phase < 1.0)) phase = std::isfinite(phase) ? wt::frac(phase) : 0.0;
             }
-            // Guard against a huge FM step leaving the phase out of range.
-            if (!(phase >= 0.0 && phase < 1.0)) phase = std::isfinite(phase) ? wt::frac(phase) : 0.0;
         }
 
     private:

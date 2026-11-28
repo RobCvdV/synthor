@@ -1,6 +1,4 @@
-import { cycleLength, fitsWavetable, wavetableFrameCount } from '../domain/sampleChoices'
-import type { Doc, Id } from '../domain/types'
-import type { SampleMeta } from './instruments'
+import { wavetableFrameCount } from '../domain/sampleChoices'
 
 /**
  * Band-limited tables for the native `wtosc` node, built from a sample's cycles
@@ -173,27 +171,21 @@ function fft(re: Float64Array, im: Float64Array, inverse: boolean): void {
   }
 }
 
-/** One sample cut at one cycle size: the table sets (one per channel) to upload. */
+/** One channel of one sample cut at one cycle size: a table set to upload. */
 export interface WavetableMipRequest {
+  key: string
   hash: string
   size: number
-  /** Keys by channel. */
-  keys: string[]
+  channel: number
 }
 
-/** The tables the doc's wave modules can play: one request per (sample, cycle size). */
-export function wavetableMipRequests(doc: Doc, sampleMeta: Record<Id, SampleMeta>): WavetableMipRequest[] {
-  const found = new Map<string, WavetableMipRequest>()
-  for (const inst of Object.values(doc.entities.instruments)) {
-    if (inst.kind !== 'modular') continue
-    for (const m of Object.values(inst.modules)) {
-      if (m.type !== 'wave' || !m.sampleId) continue
-      const meta = sampleMeta[m.sampleId]
-      if (!meta?.hash || !fitsWavetable(meta)) continue
-      const size = cycleLength(meta, m.params.cycle ?? 0)
-      const keys = Array.from({ length: meta.channels }, (_, ch) => wavetableMipKey(meta.hash, size, ch))
-      found.set(keys[0], { hash: meta.hash, size, keys })
-    }
-  }
-  return [...found.values()]
+/** Shared by a compile: which tables are in the VFS, and which the graph asked for. */
+export interface WavetableTables {
+  loaded: ReadonlySet<string>
+  /** Filled by the compile: the tables of wave modules it actually built (by key). */
+  used: Map<string, WavetableMipRequest>
+}
+
+export function wavetableTables(loaded: ReadonlySet<string> = new Set()): WavetableTables {
+  return { loaded, used: new Map() }
 }

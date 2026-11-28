@@ -69,6 +69,8 @@ public:
         runtime->registerNodeType("wtosc", [](elem::NodeId const id, double fs, int const bs) {
             return std::make_shared<elem::WtOscNode<double>>(id, fs, bs);
         });
+        // Built here, before audio starts, not on first use in the render thread.
+        elem::wt::prebuildBanks();
 
     }
 

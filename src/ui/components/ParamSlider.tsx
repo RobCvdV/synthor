@@ -31,7 +31,8 @@ export const ParamSlider = memo(function ParamSlider({
     if (!isNaN(v)) onChange(clamp(v, min, max))
   }, [onChange, min, max])
 
-  // Pointer covers mouse, touch and pen; keyup commits arrow-key steps.
+  // Pointer covers mouse, touch and pen; keyup commits arrow-key steps; a
+  // cancelled touch or lost focus must not strand a dragged value either.
   const handleRelease = useCallback((e: React.SyntheticEvent<HTMLInputElement>) => {
     if (onCommit) {
       const v = parseFloat((e.target as HTMLInputElement).value)
@@ -53,6 +54,8 @@ export const ParamSlider = memo(function ParamSlider({
         onChange={handleChange}
         onPointerUp={handleRelease}
         onKeyUp={handleRelease}
+        onPointerCancel={handleRelease}
+        onBlur={handleRelease}
         onMouseDown={(e) => e.stopPropagation()}
       />
       {formatValue && <span className={s.readout}>{formatValue(clampedVal)}</span>}

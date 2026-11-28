@@ -85,6 +85,16 @@ describe('wtosc native node', () => {
     }
   })
 
+  it('stays bounded when deep FM steps more than a cycle per sample, either way', async () => {
+    // ±400 kHz: several cycles per sample, forwards and backwards.
+    const freq = el.mul(el.cycle(el.const({ value: 3 })), el.const({ value: 400000 }))
+    for (const shape of [wavetableShapeIndex('saw'), wavetableShapeIndex('organ')]) {
+      const out = await render(wtosc(shape, freq), 40)
+      expect(out.every(Number.isFinite)).toBe(true)
+      expect(peak(out)).toBeLessThanOrEqual(1.05)
+    }
+  })
+
   it('stays silent for an unknown shape', async () => {
     const out = await render(wtosc(999, el.const({ value: 200 })))
     expect(peak(out)).toBe(0)
