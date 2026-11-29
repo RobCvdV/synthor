@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import OfflineRenderer from '@elemaudio/offline-renderer'
+import { el } from '@elemaudio/core'
+import { compileModular } from '../engine/modular'
+import type { SampleMeta } from '../engine/instruments'
+import { DEFAULT_EFFECT_SETTINGS, MASTER_CHANNEL_ID, type ModularInstrument } from '../domain/types'
 import { createWavetableVfs, type WavetableVfsHost } from './wavetableVfs'
-import { wavetableMipKey, type WavetableMipRequest } from '../engine/wavetableMips'
+import { wavetableMipKey, wavetableTables, type WavetableMipRequest } from '../engine/wavetableMips'
 
 function fakeHost() {
   const store = new Map<string, Float32Array>()
@@ -80,5 +85,69 @@ describe('createWavetableVfs', () => {
     await mips.ensure([request('a', 256)])
     await mips.ensure([request('a', 128)])
     expect([...mips.keys()]).toEqual(['a:wt:128:c0'])
+  })
+})
+
+describe('wave tables, end to end against the runtime', () => {
+  // The app's flow: compile (raw cycles) → the graph reports its tables → build and upload
+  // → recompile with them → the note plays band-limited, and a prune keeps what it holds.
+  it('turns an aliasing wave note into a clean one after the tables are in', async () => {
+    const SR = 44100
+    const saw = Float32Array.from({ length: 2048 }, (_, i) => (2 * i) / 2048 - 1)
+    const meta: SampleMeta = { hash: 'saw', channels: 1, sampleRate: SR, frames: 2048, cycleLength: 2048 }
+    const inst: ModularInstrument = {
+      id: 'i1', kind: 'modular', name: 'Wave',
+      modules: {
+        note: { id: 'note', type: 'note', params: {}, pos: { x: 0, y: 0 } },
+        wv: { id: 'wv', type: 'wave', params: {}, sampleId: 's0', pos: { x: 0, y: 0 } },
+        out: { id: 'out', type: 'output', params: { gain: 1 }, pos: { x: 0, y: 0 } },
+      },
+      connections: {
+        c1: { id: 'c1', from: { moduleId: 'note', port: 'freq' }, to: { moduleId: 'wv', port: 'freq' }, gain: 1 },
+        c2: { id: 'c2', from: { moduleId: 'wv', port: 'out' }, to: { moduleId: 'out', port: 'inL' }, gain: 1 },
+      },
+      outputId: 'out', effectSettings: { ...DEFAULT_EFFECT_SETTINGS }, channelId: MASTER_CHANNEL_ID, pan: 0,
+    }
+    const r = new OfflineRenderer()
+    await r.initialize({ numInputChannels: 0, numOutputChannels: 1, blockSize: 512, sampleRate: SR, virtualFileSystem: { saw } })
+    const host: WavetableVfsHost = {
+      listVfs: async () => new Set(r.listVirtualFileSystem() as string[]),
+      updateVfs: async (vfs) => { r.updateVirtualFileSystem(vfs) },
+    }
+    const f = 3100
+    const compileAndPlay = async (tables: ReturnType<typeof wavetableTables>) => {
+      await r.render(compileModular(inst, el.const({ value: f }), el.const({ value: 1 }), 'v', { s0: { ...meta, tables } }).left)
+      const out = new Float32Array(24 * 512)
+      const buf = new Float32Array(512)
+      for (let b = 0; b < 24; b++) { r.process([], [buf]); out.set(buf, b * 512) }
+      return out.subarray(4096)
+    }
+    // Energy where a naive saw's 8th harmonic folds back (44.1 kHz − 8·3.1 kHz).
+    const folded = (x: Float32Array) => {
+      let re = 0, im = 0
+      for (let i = 0; i < x.length; i++) {
+        re += x[i] * Math.cos((2 * Math.PI * (SR - 8 * f) * i) / SR)
+        im += x[i] * Math.sin((2 * Math.PI * (SR - 8 * f) * i) / SR)
+      }
+      return Math.hypot(re, im) / x.length
+    }
+
+    const onChange = vi.fn()
+    const mips = createWavetableVfs(host, async (hash) => (hash === 'saw' ? [saw] : null), onChange)
+    const first = wavetableTables(mips.keys())
+    const raw = await compileAndPlay(first)
+    await mips.ensure(first.used.values())
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    const second = wavetableTables(mips.keys())
+    const banded = await compileAndPlay(second)
+    expect(folded(raw)).toBeGreaterThan(10 * folded(banded))
+    // The graph uses what it was built with, so a second pass wants nothing new.
+    mips.want(second.used.values())
+    expect(mips.busy()).toBe(false)
+
+    r.pruneVirtualFileSystem()
+    await mips.pruned()
+    expect([...mips.keys()]).toEqual(['saw:wt:2048:c0'])
   })
 })

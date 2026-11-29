@@ -19,8 +19,9 @@ namespace elem
     //
     // Inputs: [0] frequency in Hz (negative runs backwards: through-zero FM),
     //         [1] optional phase offset in cycles (phase modulation / offset),
-    //         [2] optional reset: a rising edge (a jump up by more than 0.5,
-    //             as el.syncphasor) restarts the cycle at phase 0,
+    //         [2] optional reset: a rising edge (a jump up by more than 0.5 —
+    //             a gate or pulse; slow rises don't count, unlike el.syncphasor)
+    //             restarts the cycle at phase 0,
     //         [3] optional position 0..1 across an uploaded table's frames
     //             (neighbouring frames are crossfaded).
     // Props:  shape (int, see WtShape — the order is the contract with

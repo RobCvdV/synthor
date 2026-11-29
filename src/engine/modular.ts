@@ -12,6 +12,15 @@ import type { SampleMeta } from './instruments'
 type Node = NodeRepr_t | number
 const SILENCE = 0
 const toNode = (n: Node): NodeRepr_t => (typeof n === 'number' ? el.const({ value: n }) : n)
+/**
+ * 1 for the sample where `x` jumps up by more than 0.5 (a gate or pulse edge), else 0 —
+ * the reset rule of the native wtosc. `el.syncphasor` alone resets on *any* rise, so a
+ * slowly rising sync source would freeze it; feeding it this keeps both paths alike.
+ */
+const risingEdge = (x: Node): NodeRepr_t => {
+  const n = toNode(x)
+  return el.geq(el.sub(n, el.z(n)), el.const({ value: 0.5 }))
+}
 
 export interface StereoOut {
   left: NodeRepr_t
@@ -239,7 +248,7 @@ export function compileModular(
   function lfoShape(wf: number, rate: NodeRepr_t, reset: NodeRepr_t | null, width: () => NodeRepr_t): NodeRepr_t {
     const name = LFO_WAVEFORMS[wf]
     if (name === 'pulse') {
-      const phase = reset === null ? el.phasor(rate) : el.syncphasor(rate, reset)
+      const phase = reset === null ? el.phasor(rate) : el.syncphasor(rate, risingEdge(reset))
       return el.sub(el.mul(el.le(phase, width()), el.const({ value: 2 })), el.const({ value: 1 }))
     }
     // Unknown index (a newer song): shape −1, which the node plays as silence.
@@ -252,7 +261,7 @@ export function compileModular(
     id: Id, meta: SampleMeta, size: number, count: number, rate: NodeRepr_t,
     sync: Node | null, phaseShift: NodeRepr_t, position: () => NodeRepr_t,
   ): NodeRepr_t[] {
-    const ramp = sync === null ? el.phasor(rate) : el.syncphasor(rate, sync)
+    const ramp = sync === null ? el.phasor(rate) : el.syncphasor(rate, risingEdge(sync))
     const shifted = el.add(ramp, phaseShift)
     const phase = el.sub(shifted, el.floor(shifted))
     // The table index is normalized over the whole buffer: frame k spans

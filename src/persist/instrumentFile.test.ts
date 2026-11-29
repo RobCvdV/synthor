@@ -81,4 +81,14 @@ describe('parseInstrumentJson — pre-v8 drum kit slots under a newer version', 
     const root = parseInstrumentJson(text).bundle.instruments.k
     expect(root.kind === 'drumkit' && root.slots[0]).toMatchObject({ baseNote: 60, volume: 1, pan: 0.3 })
   })
+
+  it('loads an instrument saved before squares became 50% with its square as the pulse it played', () => {
+    const synth = newModularInstrument('Reed')
+    synth.modules.o = { id: 'o', type: 'osc', params: { ...defaultParams('osc'), waveform: 1, pulseWidth: 0.3 }, pos: { x: 0, y: 0 } }
+    const bundle = { rootId: synth.id, instruments: { [synth.id]: synth }, samples: {} }
+    const { bundle: back } = parseInstrumentJson(JSON.stringify({ format: 'synthor-instrument', schemaVersion: 18, bundle }))
+    const params = (back.instruments[synth.id] as ModularInstrument).modules.o.params
+    expect(params.waveform).toBe(4)
+    expect(params.pulseWidth).toBe(0.3)
+  })
 })

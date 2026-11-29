@@ -15,8 +15,9 @@ export function wavetableShapeIndex(name: WavetableShape): number {
 
 /** Band-limited (mipmapped) wavetable oscillator. `freq` in Hz — negative runs
  *  backwards; `phase` is an optional offset in cycles (phase modulation);
- *  a rising edge on `reset` restarts the cycle (as `el.syncphasor`). A reset of
- *  a constant never fires, so a zero stands in for an unused one. */
+ *  `reset` restarts the cycle where it jumps up by more than 0.5 (a gate or
+ *  pulse edge). A reset of a constant never fires, so a zero stands in for an
+ *  unused one. */
 export function wtosc(
   shape: number, freq: NodeRepr_t,
   { bandlimit = true, ...opts }: WtoscOptions & { bandlimit?: boolean } = {},
