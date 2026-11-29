@@ -2,6 +2,18 @@ import type { SampleEntity } from '../domain/types'
 import type { DecodedSize } from '../engine/compile'
 import type { AudioHost } from './host'
 
+export interface DecodedSamples {
+  loaded: Set<string>
+  l1Sums: Record<string, number>
+  decodedSizes: Record<string, DecodedSize>
+}
+
+/** Decode encoded audio into one Float32Array per channel (at the shared context's rate). */
+export async function decodePcm(raw: ArrayBuffer): Promise<Float32Array[]> {
+  const buffer = await sharedCtx().decodeAudioData(raw.slice(0))
+  return Array.from({ length: buffer.numberOfChannels }, (_, ch) => new Float32Array(buffer.getChannelData(ch)))
+}
+
 /** Shared AudioContext reused for all VFS decoding — avoids hitting browser limits. */
 let _sharedCtx: AudioContext | null = null
 function sharedCtx(): AudioContext {
@@ -27,7 +39,7 @@ export async function decodeSamplesToVfs(
   host: AudioHost,
   samples: SampleEntity[],
   read: (hash: string) => Promise<ArrayBuffer | null | undefined>,
-): Promise<{ loaded: Set<string>; l1Sums: Record<string, number>; decodedSizes: Record<string, DecodedSize> }> {
+): Promise<DecodedSamples> {
   const vfs: Record<string, Float32Array | Float32Array[]> = {}
   const loaded = new Set<string>()
   const l1Sums: Record<string, number> = {}

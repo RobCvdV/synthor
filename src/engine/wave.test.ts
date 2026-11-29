@@ -3,6 +3,7 @@ import OfflineRenderer from '@elemaudio/offline-renderer'
 import { el } from '@elemaudio/core'
 import { compileModular } from './modular'
 import type { SampleMeta } from './instruments'
+import { buildWavetableMips, wavetableMipKey, wavetableTables } from './wavetableMips'
 import { DEFAULT_EFFECT_SETTINGS, MASTER_CHANNEL_ID, type ModularInstrument } from '../domain/types'
 
 /** A 0.25 s single cycle, declared as such. */
@@ -122,11 +123,11 @@ describe('wave module structure', () => {
     expect(nodes.some((n) => n.kind === 'const' && String(n.props.key ?? '').includes(':rf:'))).toBe(false)
   })
 
-  it('registers live refs for finetune and gain', () => {
+  it('registers a live ref for gain; tuning is compiled in', () => {
     const refs = mockParamRefs()
     compile(makeWavePatch({ sampleIndex: 0, finetune: 0, gain: 1 }), 440, [META_SHORT], refs)
-    expect(refs.keys.has('i1:wv:finetune')).toBe(true)
     expect(refs.keys.has('i1:wv:gain')).toBe(true)
+    expect(refs.keys.has('i1:wv:finetune')).toBe(false)
   })
 
   it('falls back to silence without an eligible sample', () => {
@@ -224,10 +225,11 @@ describe('wave module as an oscillator', () => {
     expect(estimateFreq(await render(makeWavePatch({ semi: -12 }), 100), 44100)).toBeCloseTo(50, -1)
   })
 
-  it('registers live refs for tuning, depths and phase', () => {
+  it('registers live refs for depths and phase, not for the structural tuning', () => {
     const refs = mockParamRefs()
     compile(makeWavePatch({}, lfoInto('fm', {})), 440, [META_SHORT], refs)
-    for (const k of ['octave', 'semi', 'finetune', 'fmDepth', 'phase']) expect(refs.keys.has(`i1:wv:${k}`)).toBe(true)
+    for (const k of ['fmDepth', 'phase']) expect(refs.keys.has(`i1:wv:${k}`)).toBe(true)
+    for (const k of ['octave', 'semi', 'finetune']) expect(refs.keys.has(`i1:wv:${k}`)).toBe(false)
   })
 
   it('stays bounded under deep through-zero FM', async () => {
@@ -289,5 +291,202 @@ describe('wave module wavetables', () => {
       .filter((n) => ['table', 'mc.table'].includes(n.kind)).reduce((keys, n) => keys.add(n.props.key), new Set()).size
     expect(tables(META_TABLE)).toBe(2)
     expect(tables(META_SHORT)).toBe(1)
+  })
+})
+
+describe('wave module band-limited tables', () => {
+  const SR = 44100
+  const withMips = (meta: SampleMeta, size: number): SampleMeta => ({
+    ...meta,
+    tables: wavetableTables(new Set(Array.from({ length: meta.channels }, (_, c) => wavetableMipKey(meta.hash, size, c)))),
+  })
+
+  async function renderWith(inst: ModularInstrument, freqHz: number, meta: SampleMeta, vfs: Record<string, Float32Array>, blocks = 24): Promise<Float32Array> {
+    const { left, right } = compile(inst, freqHz, [meta])
+    const r = new OfflineRenderer()
+    await r.initialize({ numInputChannels: 0, numOutputChannels: 2, blockSize: 512, sampleRate: SR, virtualFileSystem: vfs })
+    await r.render(left, right)
+    const all = new Float32Array(blocks * 512)
+    const L = new Float32Array(512)
+    const R = new Float32Array(512)
+    for (let b = 0; b < blocks; b++) {
+      r.process([], [L, R])
+      all.set(L, b * 512)
+    }
+    return all.subarray(2048)
+  }
+
+  /** Hann-windowed single-bin magnitude at `hz`. */
+  function magnitude(x: Float32Array, hz: number): number {
+    let re = 0, im = 0
+    for (let i = 0; i < x.length; i++) {
+      const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (x.length - 1))
+      re += x[i] * w * Math.cos((2 * Math.PI * hz * i) / SR)
+      im -= x[i] * w * Math.sin((2 * Math.PI * hz * i) / SR)
+    }
+    return Math.hypot(re, im) / (x.length / 4)
+  }
+
+  const saw = Float32Array.from({ length: 2048 }, (_, i) => (2 * i) / 2048 - 1)
+  const META_SAW: SampleMeta = { hash: 'sawhash', channels: 1, sampleRate: SR, frames: 2048, cycleLength: 2048 }
+
+  it('plays through one wtosc per channel once the tables are in', () => {
+    const stereo: SampleMeta = { ...META_SAW, channels: 2 }
+    const inst = makeWavePatch({}, {
+      connections: { c5: { id: 'c5', from: { moduleId: 'wv', port: 'outR' }, to: { moduleId: 'out', port: 'inR' }, gain: 1 } },
+    })
+    const { left, right } = compile(inst, 440, [withMips(stereo, 2048)])
+    const nodes = [...collect(left), ...collect(right)]
+    expect(nodes.filter((n) => n.kind === 'wtosc').map((n) => n.props.path).sort()).toEqual(['sawhash:wt:2048:c0', 'sawhash:wt:2048:c1'])
+    expect(nodes.some((n) => ['table', 'mc.table'].includes(n.kind))).toBe(false)
+  })
+
+  it('reads the raw cycle until the tables are in', () => {
+    const nodes = collect(compile(makeWavePatch({}), 440, [{ ...META_SAW, tables: wavetableTables(new Set(['other'])) }]).left)
+    expect(nodes.some((n) => n.kind === 'wtosc')).toBe(false)
+    expect(nodes.some((n) => n.kind === 'mc.table')).toBe(true)
+  })
+
+  it('reports the tables it builds — the right channel only once outR is read', () => {
+    const stereo: SampleMeta = { ...META_SAW, channels: 2 }
+    const usedBy = (inst: ModularInstrument) => {
+      const tables = wavetableTables()
+      compile(inst, 440, [{ ...stereo, tables }])
+      return [...tables.used.keys()].sort()
+    }
+    expect(usedBy(makeWavePatch({}))).toEqual(['sawhash:wt:2048:c0'])
+    expect(usedBy(makeWavePatch({}, {
+      connections: { c5: { id: 'c5', from: { moduleId: 'wv', port: 'outR' }, to: { moduleId: 'out', port: 'inR' }, gain: 1 } },
+    }))).toEqual(['sawhash:wt:2048:c0', 'sawhash:wt:2048:c1'])
+    // A wave module nothing listens to builds nothing, so it wants no tables.
+    expect(usedBy(makeWavePatch({}, { connections: { c2: { id: 'c2', from: { moduleId: 'note', port: 'freq' }, to: { moduleId: 'out', port: 'inL' }, gain: 1 } } }))).toEqual([])
+    expect(usedBy(makeWavePatch({ cycle: 3 }))).toEqual(['sawhash:wt:512:c0'])
+  })
+
+  it('keeps a high note free of the aliases the raw cycle folds back', async () => {
+    const f = 3100
+    const folded = [8, 9, 10, 11].map((n) => SR - n * f)
+    const raw = await renderWith(makeWavePatch({}), f, META_SAW, { sawhash: saw })
+    const banded = await renderWith(makeWavePatch({}), f, withMips(META_SAW, 2048), { 'sawhash:wt:2048:c0': buildWavetableMips(saw, 2048) })
+    expect(magnitude(banded, f)).toBeCloseTo(magnitude(raw, f), 1)
+    for (const hz of folded) {
+      expect(magnitude(raw, hz)).toBeGreaterThan(0.02)
+      expect(magnitude(banded, hz)).toBeLessThan(0.005)
+    }
+  })
+
+  it('morphs across frames by position', async () => {
+    // Two 256-frame frames: +0.5 then −0.5 (DC survives the tables).
+    const table = Float32Array.from({ length: 512 }, (_, i) => (i < 256 ? 0.5 : -0.5))
+    const meta = withMips({ hash: 'tablehash', channels: 1, sampleRate: SR, frames: 512, cycleLength: 256 }, 256)
+    const vfs = { 'tablehash:wt:256:c0': buildWavetableMips(table, 256) }
+    const mean = async (position: number) => {
+      const out = await renderWith(makeWavePatch({ position }), 441, meta, vfs, 10)
+      return out.reduce((a, b) => a + b, 0) / out.length
+    }
+    expect(await mean(0)).toBeCloseTo(0.5, 2)
+    expect(await mean(1)).toBeCloseTo(-0.5, 2)
+    expect(await mean(0.5)).toBeCloseTo(0, 2)
+  })
+
+  it('feeds sync to the reset input', () => {
+    const inst = makeWavePatch({}, {
+      connections: { c4: { id: 'c4', from: { moduleId: 'note', port: 'freq' }, to: { moduleId: 'wv', port: 'sync' }, gain: 1 } },
+    })
+    const wt = collect(compile(inst, 440, [withMips(META_SAW, 2048)]).left).find((n) => n.kind === 'wtosc')!
+    let inputs = 0
+    for (let list: unknown = wt.children; list && list !== 0; list = (list as { tl: unknown }).tl) inputs++
+    expect(inputs).toBe(3)
+  })
+})
+
+describe('wave module tables against the runtime', () => {
+  const SR = 44100
+  const META: SampleMeta = { hash: 'cyc', channels: 1, sampleRate: SR, frames: 1024, cycleLength: 1024 }
+  // A smooth cycle (two harmonics): band-limiting changes nothing at a low note.
+  const cycle = Float32Array.from({ length: 1024 }, (_, i) => 0.6 * Math.sin((2 * Math.PI * i) / 1024) + 0.3 * Math.sin((6 * Math.PI * i) / 1024))
+  const key = wavetableMipKey('cyc', 1024, 0)
+
+  async function play(inst: ModularInstrument, meta: SampleMeta, vfs: Record<string, Float32Array>, blocks = 16) {
+    const r = new OfflineRenderer()
+    await r.initialize({ numInputChannels: 0, numOutputChannels: 2, blockSize: 512, sampleRate: SR, virtualFileSystem: vfs })
+    const { left, right } = compile(inst, 110, [meta])
+    await r.render(left, right)
+    const L = new Float32Array(blocks * 512)
+    const R = new Float32Array(blocks * 512)
+    const bl = new Float32Array(512)
+    const br = new Float32Array(512)
+    for (let b = 0; b < blocks; b++) {
+      r.process([], [bl, br])
+      L.set(bl, b * 512)
+      R.set(br, b * 512)
+    }
+    return { r, L: L.subarray(2048), R: R.subarray(2048) }
+  }
+
+  it('plays silence, not a failed render, when a table it was compiled for is gone', async () => {
+    const { L } = await play(makeWavePatch({}), { ...META, tables: wavetableTables(new Set([key])) }, { cyc: cycle })
+    expect(Math.max(...Array.from(L, Math.abs))).toBe(0)
+  })
+
+  it('sounds like the raw cycle with phase offset, phase modulation and hard sync', async () => {
+    const inst = makeWavePatch({ phase: 0.25, pmDepth: 0.2 }, {
+      modules: {
+        lfo: { id: 'lfo', type: 'lfo', params: { rate: 5 }, pos: { x: 0, y: 0 } },
+        // A 40 Hz square: its rising edges hard-sync the wave.
+        sub: { id: 'sub', type: 'lfo', params: { rate: 40, waveform: 3 }, pos: { x: 0, y: 0 } },
+      },
+      connections: {
+        c3: { id: 'c3', from: { moduleId: 'lfo', port: 'out' }, to: { moduleId: 'wv', port: 'pm' }, gain: 1 },
+        c4: { id: 'c4', from: { moduleId: 'sub', port: 'out' }, to: { moduleId: 'wv', port: 'sync' }, gain: 1 },
+      },
+    })
+    const raw = (await play(inst, META, { cyc: cycle })).L
+    const banded = (await play(inst, { ...META, tables: wavetableTables(new Set([key])) }, { cyc: cycle, [key]: buildWavetableMips(cycle, 1024) })).L
+    let err = 0
+    for (let i = 0; i < raw.length; i++) err = Math.max(err, Math.abs(raw[i] - banded[i]))
+    expect(Math.max(...Array.from(raw, Math.abs))).toBeGreaterThan(0.5)
+    expect(err).toBeLessThan(0.02)
+  })
+
+  it('resyncs on jumps only — a slowly rising sync source leaves either path running', async () => {
+    const inst = makeWavePatch({}, {
+      modules: { sub: { id: 'sub', type: 'lfo', params: { rate: 3, waveform: 2 }, pos: { x: 0, y: 0 } } },
+      connections: { c4: { id: 'c4', from: { moduleId: 'sub', port: 'out' }, to: { moduleId: 'wv', port: 'sync' }, gain: 1 } },
+    })
+    const plain = (await play(makeWavePatch({}), META, { cyc: cycle })).L
+    for (const synced of [
+      (await play(inst, META, { cyc: cycle })).L,
+      (await play(inst, { ...META, tables: wavetableTables(new Set([key])) }, { cyc: cycle, [key]: buildWavetableMips(cycle, 1024) })).L,
+    ]) {
+      let err = 0
+      for (let i = 0; i < plain.length; i++) err = Math.max(err, Math.abs(plain[i] - synced[i]))
+      expect(err).toBeLessThan(0.02)
+    }
+  })
+
+  it('plays each channel of a stereo sample from its own tables', async () => {
+    const meta: SampleMeta = { hash: 'st', channels: 2, sampleRate: SR, frames: 256, cycleLength: 256 }
+    const keys = [wavetableMipKey('st', 256, 0), wavetableMipKey('st', 256, 1)]
+    const inst = makeWavePatch({}, {
+      connections: { c5: { id: 'c5', from: { moduleId: 'wv', port: 'outR' }, to: { moduleId: 'out', port: 'inR' }, gain: 1 } },
+    })
+    const { L, R } = await play(inst, { ...meta, tables: wavetableTables(new Set(keys)) }, {
+      [keys[0]]: buildWavetableMips(new Float32Array(256).fill(0.5), 256),
+      [keys[1]]: buildWavetableMips(new Float32Array(256).fill(-0.25), 256),
+    }, 8)
+    const mean = (x: Float32Array) => x.reduce((a, b) => a + b, 0) / x.length
+    expect(mean(L)).toBeCloseTo(0.5, 2)
+    expect(mean(R)).toBeCloseTo(-0.25, 2)
+  })
+
+  it('keeps the tables a playing graph holds through a prune, and lists names (what syncing relies on)', async () => {
+    const { r } = await play(makeWavePatch({}), { ...META, tables: wavetableTables(new Set([key])) }, {
+      cyc: cycle, [key]: buildWavetableMips(cycle, 1024), unused: new Float32Array(4),
+    }, 2)
+    r.pruneVirtualFileSystem()
+    const names = r.listVirtualFileSystem() as string[]
+    expect(names).toContain(key)
+    expect(names).not.toContain('unused')
   })
 })

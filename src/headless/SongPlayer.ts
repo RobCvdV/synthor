@@ -1,6 +1,8 @@
 import { el } from '@elemaudio/core'
 import { AudioHost, OUTPUT_WARMUP_MS } from '../audio/host'
-import { decodeSamplesToVfs } from '../audio/vfsDecode'
+import { decodePcm, decodeSamplesToVfs } from '../audio/vfsDecode'
+import { createWavetableVfs } from '../audio/wavetableVfs'
+import { wavetableTables, type WavetableTables } from '../engine/wavetableMips'
 import { compileGraph, getInstGain } from '../engine/compile'
 import { buildPlaybackData, type PlaybackData } from '../player/playbackData'
 import { buildTxSeqData } from '../player/txSeqData'
@@ -493,9 +495,7 @@ export class SongPlayer {
       async (hash) => this.samples.get(hash) ?? null,
     )
     if (doc !== this.doc) return
-
-    host.paramRefs.clear()
-    const stereo = compileGraph(doc, {
+    const ctx = (wavetables: WavetableTables) => ({
       rowHz: this.rowsPerSec,
       playing: 0,
       startRow: 0,
@@ -503,6 +503,7 @@ export class SongPlayer {
       vfsLoadedHashes: loaded,
       l1Sums,
       decodedSizes,
+      wavetables,
       paramRefs: host.paramRefs,
       ccBindings: host.ccBindings,
       txSeq: this.txSeqNode as never,
@@ -510,6 +511,18 @@ export class SongPlayer {
       liveVoiceInstIds: [],
       ensureSlotInstId: null,
     })
+    // A first pass finds the wave tables the graph uses; build them before the real compile.
+    const probe = wavetableTables()
+    compileGraph(doc, ctx(probe))
+    const mips = createWavetableVfs(host, async (hash) => {
+      const raw = this.samples.get(hash)
+      return raw ? decodePcm(raw) : null
+    }, () => {})
+    await mips.ensure(probe.used.values())
+    if (doc !== this.doc) return
+
+    host.paramRefs.clear()
+    const stereo = compileGraph(doc, ctx(wavetableTables(mips.keys())))
     const volume = el.sm(host.paramRefs.getOrCreate('player:volume', this.volume))
     await host.render({ left: el.mul(stereo.left, volume), right: el.mul(stereo.right, volume) })
 

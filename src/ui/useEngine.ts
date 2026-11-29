@@ -6,6 +6,10 @@ import { buildPlaybackData, slicePlaybackData, type PlaybackData } from '../play
 import { trackMuteValues } from '../player/cues'
 import { buildTxSeqData } from '../player/txSeqData'
 import { syncSamplesToVfs } from '../audio/vfsLoader'
+import { createWavetableVfs } from '../audio/wavetableVfs'
+import { wavetableTables } from '../engine/wavetableMips'
+import { decodePcm } from '../audio/vfsDecode'
+import { readSampleAsset } from '../persist/sampleStorage'
 import { withAudition } from '../engine/audition'
 import { syncAudition } from './auditionSync'
 import { computeSlotLayouts } from '../engine/voiceSlotLayout'
@@ -101,6 +105,17 @@ export function useEngine(): AudioHost {
       return o ? { ...l1SumsRef.current, [o.key]: audition.l1() ?? 0 } : l1SumsRef.current
     }
     const engineDoc = () => withAudition(useDocStore.getState().doc, audition.override())
+    // Band-limited tables for the wave modules the graph uses, decoded from storage on demand.
+    const mips = createWavetableVfs(
+      host,
+      async (hash) => {
+        const raw = await readSampleAsset(useProjectStore.getState().slug, hash)
+        return raw ? decodePcm(raw) : null
+      },
+      () => schedule(),
+    )
+    /** The table revision the live graph was compiled with, once it has rendered. */
+    let renderedMipsRev = -1
     const loadedHashes = () => {
       const o = audition.override()
       return o ? new Set([...vfsLoadedRef.current, o.key]) : vfsLoadedRef.current
@@ -167,6 +182,8 @@ export function useEngine(): AudioHost {
         const fx = c.effects.map((e) => `${e.type}:${e.id}` + (e.sampleId ? `:s${e.sampleId}` : '')).join(',')
         parts.push(`chan:${id}:${c.kind}:${fx}`)
       }
+
+      parts.push(`mips:${mips.revision()}`)
 
       // Samples.
       for (const s of Object.values(doc.entities.samples)) {
@@ -242,8 +259,9 @@ export function useEngine(): AudioHost {
       await setTxSeq({ cmd, dataPath: dataKey })
       rowOffsetRef.current = offset
 
-      // Safe now: the node holds the new data; drop superseded uploads.
-      void host.pruneVfs()
+      // Safe now: the node holds the new data; drop superseded uploads. Not
+      // while new tables wait for the graph that uses them: a prune would drop them.
+      if (!mips.busy() && renderedMipsRev === mips.revision()) void host.pruneVfs().then(() => mips.pruned())
     }
 
     const render = () => {
@@ -331,6 +349,8 @@ export function useEngine(): AudioHost {
 
           host.paramRefs.clear()
 
+          const tables = wavetableTables(mips.keys())
+          const tablesRev = mips.revision()
           const stereo = compileGraph(doc, {
             rowHz: rowHz(bpm, linesPerBeat),
             playing: playing ? 1 : 0,
@@ -339,6 +359,7 @@ export function useEngine(): AudioHost {
             vfsLoadedHashes: loadedHashes(),
             l1Sums: auditionL1Sums(),
             decodedSizes: decodedSizesRef.current,
+            wavetables: tables,
             midiCcValues: useMidiStore.getState().ccValues,
             paramRefs: host.paramRefs,
             ccBindings: host.ccBindings,
@@ -349,6 +370,8 @@ export function useEngine(): AudioHost {
           })
           renderSettleRef.current = host.render(stereo)
           renderSettleRef.current.then(markAudioReady)
+          renderSettleRef.current.then(() => { renderedMipsRev = tablesRev })
+          mips.want(tables.used.values())
           applyMuteRefs()
         }
 
