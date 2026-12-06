@@ -24,6 +24,8 @@ export interface NoteTiming {
   /** Held for this many rows (default 1). */
   rows?: number
   velocity?: number
+  /** −1 (left) to 1 (right) */
+  pan?: number
 }
 
 export interface SongPlayerOptions {
@@ -371,10 +373,13 @@ export class SongPlayer {
     return (size - (pos.row % size)) / pos.rowsPerSecond
   }
 
-  /** Play a note on a song instrument over the music (stingers). The instrument needs a track in the song. */
-  noteOn(instrument: string, note: number, velocity = 127): void {
+  /**
+   * Play a note on a song instrument over the music (stingers, sound effects), panned −1..1. The
+   * instrument needs a track in the song, or voices as a game's sound effect (`doc.game.sfx`).
+   */
+  noteOn(instrument: string, note: number, velocity = 127, pan = 0): void {
     const inst = this.findInstrument(instrument)
-    if (inst && this.host.isReady) this.host.live.noteOn(inst.id, note, velocity)
+    if (inst && this.host.isReady) this.host.live.noteOn(inst.id, note, velocity, undefined, pan)
   }
 
   /**
@@ -383,7 +388,7 @@ export class SongPlayer {
    * once while stopped. Pending notes are dropped by stop().
    */
   playNote(instrument: string, note: number, timing: NoteTiming = {}): void {
-    const { at = 'now', delayRows = 0, rows = 1, velocity = 127 } = timing
+    const { at = 'now', delayRows = 0, rows = 1, velocity = 127, pan = 0 } = timing
     const rowS = 1 / this.rowsPerSec
     const until = at === 'now' ? 0 : this.timeUntil(at)
     const unitRows = at === 'beat' ? this.linesPerBeat : at === 'bar' ? this.linesPerBeat * this.beatsPerBar : 1
@@ -392,7 +397,7 @@ export class SongPlayer {
       ? delayRows * rowS
       : sendDelay(until + delayRows * rowS, at === 'now' ? 0 : latency, at === 'now' ? 0 : unitRows * rowS)
     this.later(delay, () => {
-      this.noteOn(instrument, note, velocity)
+      this.noteOn(instrument, note, velocity, pan)
       this.later(rows * rowS, () => this.noteOff(instrument, note))
     })
   }

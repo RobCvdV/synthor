@@ -91,6 +91,11 @@ export class GameSimulator {
     this.conductor?.nudge()
   }
 
+  /** A sound effect, as a game plays it: somewhere on screen, at some pitch */
+  sfx(name: string): void {
+    this.conductor?.sfx(name, { pitch: Math.random(), pan: Math.random() * 2 - 1 })
+  }
+
   nudge(): void {
     this.conductor?.nudge()
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GameMusic } from '../../domain/gameMusic'
 import {
-  cascadeNotes, direction, fillCues, fillPlan, pickFill, layersFor, levelUpPlan, nthNote, planChange, sectionFor, targetFor,
+  cascadeNotes, direction, sfxNote, fillCues, fillPlan, pickFill, layersFor, levelUpPlan, nthNote, planChange, sectionFor, targetFor,
   type GameMusicState,
 } from './plans'
 
@@ -135,6 +135,13 @@ describe('game music plans', () => {
     expect(levelUpPlan(fills, at('verse'), 'break')).toMatchObject({ steps: [{ cue: 'fill-down' }, { cue: 'break' }], lands: false })
     expect(levelUpPlan(fills, at('verse'), 'chorus')).toMatchObject({ steps: [{ cue: 'build' }, { cue: 'chorus' }], lands: true })
     expect(levelUpPlan(fills, at('chorus'))).toMatchObject({ steps: [{ cue: 'levelup-fill' }, { cue: 'chorus' }] })
+  })
+
+  it(`picks a sound effect's note by pitch, else at random`, () => {
+    const drop = { instrument: 'Pop', notes: [60, 62, 64, 67], voices: 2, at: 'now' as const, rows: 1 }
+    expect([0, 0.3, 0.5, 0.99, 1, 7].map((p) => sfxNote(drop, p, () => 0))).toEqual([60, 62, 64, 67, 67, 67])
+    expect(sfxNote(drop, undefined, () => 0.6)).toBe(64)
+    expect(sfxNote({ ...drop, notes: [] }, 0.5, () => 0)).toBeUndefined()
   })
 
   it('plays no fill in a section quieter than the fill asks for', () => {

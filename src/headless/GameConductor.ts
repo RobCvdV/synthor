@@ -1,7 +1,7 @@
 import { PLAY_MOOD, type GameMusic, type GameSection, type GameStinger } from '../domain/gameMusic'
 import type { CueStep } from '../player/cues'
 import {
-  cascadeNotes, fillCues, fillPlan, layersFor, levelUpPlan, nthNote, planChange, sectionFor, targetFor,
+  cascadeNotes, fillCues, fillPlan, layersFor, sfxNote, levelUpPlan, nthNote, planChange, sectionFor, targetFor,
   type GameMusicState, type MusicPlan, type MusicTarget,
 } from '../player/game/plans'
 import {
@@ -19,6 +19,8 @@ export interface ConductedPlayer {
   setTrackLevel(trackNumber: number, level: number, fadeSeconds?: number): void
   trackLevel(trackNumber: number): number
   playNote(instrument: string, note: number, timing?: NoteTiming): void
+  setInstrumentLevel(instrument: string, level: number): void
+  readonly instruments: { id: string; name: string }[]
   position(perfNow?: number): MusicPosition | null
   timeUntil(unit: 'row' | 'beat' | 'bar', perfNow?: number): number | null
   onRow(listener: (e: RowEvent) => void): () => void
@@ -183,6 +185,33 @@ export class GameConductor {
       return
     }
     this.moveOn(section, (next) => levelUpPlan(this.music, this.sounding, next, this.random))
+  }
+
+  /**
+   * Play a sound effect by name, in key: `pitch` (0..1) picks its note, `pan`
+   * (−1..1) places it. False when the song has no such effect or no music
+   * plays, so a game can fall back to its own sound
+   */
+  sfx(name: string, options: { pan?: number; pitch?: number; velocity?: number } = {}): boolean {
+    const sfx = this.music.sfx?.[name]
+    if (!sfx || !this.sounding) return false
+    const note = sfxNote(sfx, options.pitch, this.random)
+    if (note === undefined) return false
+    this.player.playNote(sfx.instrument, note, {
+      at: sfx.at,
+      rows: sfx.rows,
+      velocity: options.velocity ?? sfx.velocity,
+      pan: options.pan,
+    })
+    return true
+  }
+
+  /** The music's and the sound effects' levels, 0..1 (a game's volume settings) */
+  setLevels(music: number, sfx: number): void {
+    const effects = new Set(Object.values(this.music.sfx ?? {}).map((s) => s.instrument))
+    for (const inst of this.player.instruments) {
+      this.player.setInstrumentLevel(inst.id, effects.has(inst.id) || effects.has(inst.name) ? sfx : music)
+    }
   }
 
   /** Play a stinger by name (an unlock, an achievement…) */

@@ -150,6 +150,23 @@ exports[`GameView > offers the settings' moods and events, waiting for a start 1
         <h3
           class="heading"
         >
+          Effects
+        </h3>
+        <div
+          class="row"
+        >
+          <button
+            class="button sm"
+            disabled=""
+            title="At a random pitch and place"
+            type="button"
+          >
+            drop
+          </button>
+        </div>
+        <h3
+          class="heading"
+        >
           Level
         </h3>
         <label
@@ -367,6 +384,22 @@ exports[`GameView > shows what the conductor does while it plays, and passes the
             type="button"
           >
             penalty
+          </button>
+        </div>
+        <h3
+          class="heading"
+        >
+          Effects
+        </h3>
+        <div
+          class="row"
+        >
+          <button
+            class="button sm"
+            title="At a random pitch and place"
+            type="button"
+          >
+            drop
           </button>
         </div>
         <h3

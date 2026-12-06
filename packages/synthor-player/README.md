@@ -88,6 +88,8 @@ conductor.reaction(nr, sets)              // a cascade's nr-th reaction: a climb
 conductor.levelUp(level)                  // a fill into a new, sparser section
 conductor.key(index)                      // a climbing note per collected key
 conductor.stinger('unlock')               // any stinger by name
+conductor.sfx('drop', { pitch, pan })     // a sound effect in key, placed −1..1; false: play your own
+conductor.setLevels(music, sfx)           // the music's and the effects' volumes, 0..1
 conductor.nudge()                         // the player did something: a section past its time moves on
 conductor.drop('penalty', 0.5)            // cut a drop's tracks until the next bar
 conductor.setMood('danger')               // a mood that `returns`: play carries on after it

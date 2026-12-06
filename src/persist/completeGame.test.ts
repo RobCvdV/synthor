@@ -28,6 +28,7 @@ const complete: GameMusic = {
   drops: { penalty: [1, 2] },
   stops: { tracks: [1], everyBars: 4, chance: 0.2, minEnergy: 2 },
   stingers: { unlock: { instrument: 'Stinger', notes: [69], at: 'bar', rows: 2, velocity: 100 } },
+  sfx: { drop: { instrument: 'inst_1', notes: [60, 64], voices: 3, at: 'now', rows: 1 } },
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
@@ -65,6 +66,7 @@ describe('completeGame', () => {
     raw.levelUp = { cue: 7 }
     raw.stingers.keys = { instrument: 'Piano', notes: [60], at: 'row', rows: 1 }
     raw.fills.push({ cue: 'gone', goes: 'up' }, { cue: 'chorus', goes: 'sideways' })
+    raw.sfx.zap = { instrument: 'Piano', notes: [60], voices: 2 }
     const game = completeGame(raw, refs)!
     expect(game.fills).toEqual([{ cue: 'fill', goes: 'down', minEnergy: 1, maxEnergy: 3 }])
     expect(game.intro).toBeUndefined()
@@ -78,6 +80,19 @@ describe('completeGame', () => {
     expect(game.fill).toBeUndefined()
     expect(game.levelUp).toBeUndefined()
     expect(Object.keys(game.stingers)).toEqual(['unlock'])
+    expect(Object.keys(game.sfx!)).toEqual(['drop'])
+  })
+
+  it('completes sound effects: voices within bounds, timing, notes', () => {
+    const raw = clone(complete) as any
+    raw.sfx.drop = { instrument: 'Stinger', notes: [60, 'x'], voices: 40, at: 'later' }
+    raw.sfx.pop = { instrument: 'inst_1', voices: 0 }
+    expect(completeGame(raw, refs)!.sfx).toEqual({
+      drop: { instrument: 'Stinger', notes: [60], voices: 8, at: 'now', rows: 1 },
+      pop: { instrument: 'inst_1', notes: [], voices: 1, at: 'now', rows: 1 },
+    })
+    delete raw.sfx
+    expect(completeGame(raw, refs)).not.toHaveProperty('sfx')
   })
 
   it('repairs numbers and track #s', () => {

@@ -18,6 +18,7 @@ const game = (doc = useDocStore.getState().doc): GameMusic => {
     fills: [{ cue: section, goes: 'level', maxEnergy: 2 }],
     drops: { penalty: [1, 2] },
     stingers: { unlock: { instrument, notes: [69, 76], at: 'beat', rows: 2 } },
+    sfx: { drop: { instrument, notes: [57, 60, 64], voices: 3, at: 'now', rows: 1 } },
   }
 }
 
@@ -50,10 +51,25 @@ describe('GameSettings', () => {
     expect(settings().song.sections[0].energy).toBe(4.5)
     enter(screen.getAllByRole('textbox', { name: 'Track #s' })[0], '3-5, 7')
     expect(settings().dj.groups.drums).toEqual([3, 4, 5, 7])
-    enter(screen.getByRole('textbox', { name: /^Notes/ }), 'C-5 E5')
+    enter(screen.getAllByRole('textbox', { name: /^Notes/ })[0], 'C-5 E5')
     expect(settings().stingers.unlock.notes).toEqual([72, 76])
     useDocStore.getState().undo()
     expect(settings().stingers.unlock.notes).toEqual([69, 76])
+  })
+
+  it('edits sound effects: voices, notes, timing; adds and removes them', () => {
+    renderSettings()
+    enter(screen.getByRole('textbox', { name: 'Voices of its own' }), '12')
+    expect(settings().sfx!.drop.voices).toBe(8)
+    enter(screen.getAllByRole('textbox', { name: /^Notes/ })[1], 'A-3 E-4')
+    expect(settings().sfx!.drop.notes).toEqual([57, 64])
+    fireEvent.change(screen.getByRole('combobox', { name: 'Lands' }), { target: { value: 'row' } })
+    expect(settings().sfx!.drop.at).toBe('row')
+    const effects = screen.getByText('Effects').closest('section')!
+    fireEvent.click(within(effects).getByRole('button', { name: '+ add' }))
+    expect(Object.keys(settings().sfx!)).toEqual(['drop', 'effect'])
+    fireEvent.click(screen.getByRole('button', { name: 'Remove drop' }))
+    expect(Object.keys(settings().sfx!)).toEqual(['effect'])
   })
 
   it(`renames a DJ part in the sections that play with it`, () => {

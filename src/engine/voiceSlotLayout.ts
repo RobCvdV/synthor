@@ -11,6 +11,7 @@
 
 import type { Doc, Id } from '../domain/types'
 import { isBuiltinLaneType } from '../domain/effects'
+import { instrumentNamed } from '../domain/gameMusic'
 
 /** Output channels reserved per slot on the txSeq native node
  *  (src/native/TxSeq.h).  Channel for slot s signal c = s * MAX + c. */
@@ -118,14 +119,21 @@ function analyzeInstrumentUsage(doc: Doc): Map<Id, InstUsage> {
  * Compute slot layouts for all voice slots across all instruments, in
  * deterministic order (by instrument id, then slot index).
  * `ensureSlotInstId` gets at least one slot even without tracks, so live
- * notes can play through the sequencer.
+ * notes can play through the sequencer; a game's sound-effect instruments
+ * (`doc.game.sfx`) get their voices.
  */
 export function computeSlotLayouts(doc: Doc, ensureSlotInstId?: Id | null): InstrumentSlotLayout[] {
   const usage = analyzeInstrumentUsage(doc)
-  if (ensureSlotInstId && doc.entities.instruments[ensureSlotInstId]) {
-    const u = usage.get(ensureSlotInstId)
-    if (!u) usage.set(ensureSlotInstId, { maxConcurrent: 1, namedInlets: new Set() })
-    else u.maxConcurrent = Math.max(1, u.maxConcurrent)
+  const atLeast = (instId: Id, slots: number) => {
+    if (!doc.entities.instruments[instId]) return
+    const u = usage.get(instId)
+    if (!u) usage.set(instId, { maxConcurrent: slots, namedInlets: new Set() })
+    else u.maxConcurrent = Math.max(slots, u.maxConcurrent)
+  }
+  if (ensureSlotInstId) atLeast(ensureSlotInstId, 1)
+  for (const sfx of Object.values(doc.game?.sfx ?? {})) {
+    const instId = doc.entities.instruments[sfx.instrument] ? sfx.instrument : instrumentNamed(doc, sfx.instrument)
+    if (instId) atLeast(instId, sfx.voices)
   }
   const layouts: InstrumentSlotLayout[] = []
 

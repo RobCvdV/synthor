@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { PLAY_MOOD, type GameFill, type GameMusic, type GameStinger } from '../../domain/gameMusic'
+import { PLAY_MOOD, type GameFill, type GameMusic, type GameSfx, type GameStinger } from '../../domain/gameMusic'
 import {
   cueNames, freeName, instrumentNames, removeGroup, removeSection, renameGroup, renameKey, retargetSection,
 } from '../../domain/gameEdit'
@@ -19,6 +19,7 @@ const toggle = (list: string[] | undefined, name: string) =>
 const CONDUCTED = { cascade: 'a note per reaction', keys: 'a note per key', levelUp: 'on a level-up' } as Record<string, string>
 const GOES: GameFill['goes'][] = ['up', 'level', 'down']
 const AT: GameStinger['at'][] = ['row', 'beat', 'bar']
+const SFX_AT: GameSfx['at'][] = ['now', 'row', 'beat']
 
 function Block({ title, hint, children, add }: { title: string; hint?: string; children: ReactNode; add?: () => void }) {
   return (
@@ -256,6 +257,34 @@ function DropsBlock({ game }: { game: GameMusic }) {
   )
 }
 
+function SfxBlock({ game, instruments }: { game: GameMusic; instruments: string[] }) {
+  return (
+    <Block
+      title="Effects"
+      hint="Sound effects a game plays by name (a block landing, a swap…): one of the notes, picked by how high the game wants it, placed where it happens. The instrument gets its voices; give it no track and route it to a channel with echo and reverb."
+      add={instruments.length ? () => edit((g) => { (g.sfx ??= {})[freeName(Object.keys(g.sfx ?? {}), 'effect')] = { instrument: instruments[0], notes: [69], voices: 2, at: 'now', rows: 1 } }) : undefined}
+    >
+      <Table head={['Name', 'Instrument', 'Notes', 'Voices', 'At', 'Rows', 'Velocity', '']}>
+        {Object.entries(game.sfx ?? {}).map(([name, fx]) => (
+          <tr key={name}>
+            <td><NameInput className={s.field} aria-label="Effect name" value={name} onCommit={(to) => edit((g) => { g.sfx = renameKey(g.sfx!, name, to) })} /></td>
+            <td><ChoiceField title="Instrument" value={fx.instrument} choices={instruments} onChange={(v) => v && edit((g) => { g.sfx![name].instrument = v })} /></td>
+            <td><NotesField title="Notes (A-4 C-5 … or MIDI numbers)" value={fx.notes} onCommit={(n) => edit((g) => { g.sfx![name].notes = n })} /></td>
+            <td><NumberField title="Voices of its own" value={fx.voices} min={1} max={8} int onCommit={(v) => edit((g) => { g.sfx![name].voices = v! })} /></td>
+            <td><ChoiceField title="Lands" value={fx.at} choices={SFX_AT} onChange={(v) => v && edit((g) => { g.sfx![name].at = v as GameSfx['at'] })} /></td>
+            <td><NumberField title="Rows each note is held" value={fx.rows} min={1} int onCommit={(v) => edit((g) => { g.sfx![name].rows = v! })} /></td>
+            <td>
+              <NumberField title="Velocity (0–127)" value={fx.velocity} min={0} max={127} int optional
+                onCommit={(v) => edit((g) => { if (v === undefined) delete g.sfx![name].velocity; else g.sfx![name].velocity = v })} />
+            </td>
+            <td><RemoveButton title={`Remove ${name}`} onClick={() => edit((g) => { delete g.sfx![name] })} /></td>
+          </tr>
+        ))}
+      </Table>
+    </Block>
+  )
+}
+
 function StingersBlock({ game, instruments }: { game: GameMusic; instruments: string[] }) {
   return (
     <Block
@@ -305,6 +334,7 @@ export function GameSettings({ game }: { game: GameMusic }) {
       <DjBlock game={game} />
       <DropsBlock game={game} />
       <StingersBlock game={game} instruments={instruments} />
+      <SfxBlock game={game} instruments={instruments} />
       <div className={s.row}>
         <Button size="sm" tone="danger" onClick={() => void remove()}>Remove game settings</Button>
       </div>

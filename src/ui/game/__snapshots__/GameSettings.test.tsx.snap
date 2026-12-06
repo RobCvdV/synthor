@@ -933,6 +933,155 @@ exports[`GameSettings > shows every part of the settings 1`] = `
         </tbody>
       </table>
     </section>
+    <section
+      class="block"
+    >
+      <h3
+        class="heading"
+      >
+        Effects
+        <button
+          class="button xs"
+          type="button"
+        >
+          + add
+        </button>
+      </h3>
+      <p
+        class="hint"
+      >
+        Sound effects a game plays by name (a block landing, a swap…): one of the notes, picked by how high the game wants it, placed where it happens. The instrument gets its voices; give it no track and route it to a channel with echo and reverb.
+      </p>
+      <table
+        class="grid"
+      >
+        <thead>
+          <tr>
+            <th>
+              Name
+            </th>
+            <th>
+              Instrument
+            </th>
+            <th>
+              Notes
+            </th>
+            <th>
+              Voices
+            </th>
+            <th>
+              At
+            </th>
+            <th>
+              Rows
+            </th>
+            <th>
+              Velocity
+            </th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <input
+                aria-label="Effect name"
+                class="field"
+                value="drop"
+              />
+            </td>
+            <td>
+              <select
+                aria-label="Instrument"
+                class="select small"
+                title="Instrument"
+              >
+                <option
+                  value="Lead Synth"
+                >
+                  Lead Synth
+                </option>
+                <option
+                  value="Drum Kit"
+                >
+                  Drum Kit
+                </option>
+              </select>
+            </td>
+            <td>
+              <input
+                aria-label="Notes (A-4 C-5 … or MIDI numbers)"
+                class="field"
+                style="width: 180px;"
+                title="Notes (A-4 C-5 … or MIDI numbers)"
+                value="A-3 C-4 E-4"
+              />
+            </td>
+            <td>
+              <input
+                aria-label="Voices of its own"
+                class="field"
+                style="width: 52px;"
+                title="Voices of its own"
+                value="3"
+              />
+            </td>
+            <td>
+              <select
+                aria-label="Lands"
+                class="select small"
+                title="Lands"
+              >
+                <option
+                  value="now"
+                >
+                  now
+                </option>
+                <option
+                  value="row"
+                >
+                  row
+                </option>
+                <option
+                  value="beat"
+                >
+                  beat
+                </option>
+              </select>
+            </td>
+            <td>
+              <input
+                aria-label="Rows each note is held"
+                class="field"
+                style="width: 52px;"
+                title="Rows each note is held"
+                value="1"
+              />
+            </td>
+            <td>
+              <input
+                aria-label="Velocity (0–127)"
+                class="field"
+                placeholder="—"
+                style="width: 52px;"
+                title="Velocity (0–127)"
+                value=""
+              />
+            </td>
+            <td>
+              <button
+                aria-label="Remove drop"
+                class="remove"
+                title="Remove drop"
+                type="button"
+              >
+                ×
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
     <div
       class="row"
     >

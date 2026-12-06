@@ -57,6 +57,24 @@ export interface GameStinger {
   velocity?: number
 }
 
+/**
+ * A sound effect a game plays on a song instrument, in key: one of `notes`
+ * (picked by the game's pitch, else at random), panned where it happens.
+ * The instrument gets `voices` voices of its own, so effects overlap; give
+ * it no track in the patterns, and route it to a channel for its echo and
+ * reverb
+ */
+export interface GameSfx {
+  instrument: string
+  notes: number[]
+  voices: number
+  /** Heard at once, or on the next row / beat */
+  at: 'now' | 'row' | 'beat'
+  /** Rows each note is held */
+  rows: number
+  velocity?: number
+}
+
 export interface DjRules {
   /** Parts the DJ plays with, by name: their Track #s (1-based) */
   groups: Record<string, number[]>
@@ -111,6 +129,8 @@ export interface GameMusic {
    * any by name
    */
   stingers: Record<string, GameStinger>
+  /** Sound effects by name (a block landing, a swap…), played on the song's instruments */
+  sfx?: Record<string, GameSfx>
 }
 
 /** The mood that is the song's sections */
@@ -147,7 +167,10 @@ export function mapGameCues(game: GameMusic, map: (cue: string) => string): Game
 export function mapGameInstruments(game: GameMusic, map: (instrument: string) => string): GameMusic {
   const stingers: Record<string, GameStinger> = {}
   for (const [name, s] of Object.entries(game.stingers)) stingers[name] = { ...s, instrument: map(s.instrument) }
-  return { ...game, stingers }
+  if (!game.sfx) return { ...game, stingers }
+  const sfx: Record<string, GameSfx> = {}
+  for (const [name, s] of Object.entries(game.sfx)) sfx[name] = { ...s, instrument: map(s.instrument) }
+  return { ...game, stingers, sfx }
 }
 
 /** A rename for `mapGame…`: `from` becomes `to`, anything else stays */

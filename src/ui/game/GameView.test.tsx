@@ -18,6 +18,7 @@ const game: GameMusic = {
     keys: { instrument: 'Bell', notes: [69], at: 'row', rows: 1 },
     unlock: { instrument: 'Bell', notes: [76], at: 'row', rows: 1 },
   },
+  sfx: { drop: { instrument: 'Pop', notes: [57, 60], voices: 2, at: 'now', rows: 1 } },
 }
 
 const snap: ConductorSnapshot = {
@@ -72,6 +73,7 @@ describe('GameView', () => {
     vi.spyOn(sim, 'snapshot').mockReturnValue(snap)
     const cascade = vi.spyOn(sim, 'cascade').mockImplementation(() => {})
     const setMood = vi.spyOn(sim, 'setMood').mockImplementation(() => {})
+    const sfx = vi.spyOn(sim, 'sfx').mockImplementation(() => {})
     sim.log = ['section verse energy 2.1 for 16 bars', 'dj verse {"kind":"out","part":"arp"}']
     const { container } = render(<GameView simulator={sim} />)
     act(() => { vi.advanceTimersByTime(300) })
@@ -81,6 +83,8 @@ describe('GameView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'danger' }))
     expect(cascade).toHaveBeenCalledWith(3)
     expect(setMood).toHaveBeenCalledWith('danger')
+    fireEvent.click(screen.getByRole('button', { name: 'drop' }))
+    expect(sfx).toHaveBeenCalledWith('drop')
     expect(container).toMatchSnapshot()
   })
 })
