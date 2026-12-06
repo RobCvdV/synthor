@@ -7,7 +7,7 @@
  */
 
 import type { CueStep, CueTiming } from '../cues'
-import { PLAY_MOOD, type GameFill, type GameMusic, type GameSection, type GameStinger } from '../../domain/gameMusic'
+import { PLAY_MOOD, type GameFill, type GameMusic, type GameSection, type GameSfx, type GameStinger } from '../../domain/gameMusic'
 
 export interface GameMusicState {
   /** `play` (the sections) or one of `moods` */
@@ -161,6 +161,17 @@ export function fillCues(music: GameMusic): Set<string> {
 /** Layers for a cue that just started sounding: the target's, or every track for a passing cue */
 export function layersFor(target: MusicTarget | null, cue: unknown): number[] {
   return target && target.cue === cue ? target.muted : []
+}
+
+/**
+ * A sound effect's note: `pitch` (0 low .. 1 high) picks one of its notes, as
+ * a game's event sounds higher or lower; without one it's drawn at random
+ */
+export function sfxNote(sfx: GameSfx, pitch: number | undefined, random: () => number): number | undefined {
+  const { notes } = sfx
+  if (notes.length === 0) return undefined
+  const at = pitch === undefined ? random() : Math.min(1, Math.max(0, pitch))
+  return notes[Math.min(notes.length - 1, Math.floor(at * notes.length))]
 }
 
 /** The `nth` note (1-based) of a climbing stinger; past the top it holds the top note */

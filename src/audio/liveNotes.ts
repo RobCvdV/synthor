@@ -15,6 +15,7 @@ interface HeldNote {
   instId: Id
   note: number
   velocity: number
+  pan: number
   /** Global txSeq slot, or -1 when played on free-play voices. */
   slot: number
 }
@@ -33,8 +34,11 @@ export class LiveNotes {
 
   constructor(private host: AudioHost, private context: () => LiveNoteContext) {}
 
-  /** `preferredSlot` is the instrument-local tracker slot to use (the cursor track's). */
-  noteOn(instId: Id, note: number, velocity = 127, preferredSlot?: number): void {
+  /**
+   * `preferredSlot` is the instrument-local tracker slot to use (the cursor track's); `pan`
+   * (−1..1) places a note played through a slot (a game's sound effect).
+   */
+  noteOn(instId: Id, note: number, velocity = 127, preferredSlot?: number, pan = 0): void {
     const { doc, freePlay, selectedInstrumentId } = this.context()
     const inst = doc.entities.instruments[instId]
     if (!inst) return
@@ -46,7 +50,7 @@ export class LiveNotes {
         ? this.host.voicePool(instId, 1, inst)
         : this.host.voicePool(instId, liveVoiceCount(inst))
       pool.noteOn(note, velocity)
-      this.held.set(key, { instId, note, velocity, slot: -1 })
+      this.held.set(key, { instId, note, velocity, pan, slot: -1 })
       return
     }
 
@@ -59,7 +63,7 @@ export class LiveNotes {
       .map((h) => h.slot - slotGlobalIndex(layouts, instId, 0))
     const local = chooseLiveSlot(layout.slotCount, heldLocal, this.lastSlot.get(instId) ?? -1, preferredSlot)
     if (local < 0) return
-    const payload = liveSlotValues(layout, inst, note, velocity, true)
+    const payload = liveSlotValues(layout, inst, note, velocity, true, pan)
     if (!payload) return
 
     const slot = slotGlobalIndex(layouts, instId, local)
@@ -67,7 +71,7 @@ export class LiveNotes {
     if (stolen) this.held.delete(stolen)
     this.slotOwner.set(slot, key)
     this.lastSlot.set(instId, local)
-    this.held.set(key, { instId, note, velocity, slot })
+    this.held.set(key, { instId, note, velocity, pan, slot })
 
     // Stopped transport gates the tracker mix; a live note opens it.
     this.host.paramRefs.setValue('transport:playing', 1)
@@ -99,7 +103,7 @@ export class LiveNotes {
     const { doc } = this.context()
     const inst = doc.entities.instruments[h.instId]
     const layout = this.layoutCache?.layouts.find((l) => l.instId === h.instId)
-    const payload = inst && layout ? liveSlotValues(layout, inst, h.note, h.velocity, false) : null
+    const payload = inst && layout ? liveSlotValues(layout, inst, h.note, h.velocity, false, h.pan) : null
     if (payload) this.host.sendTxSeqLive({ type: 'live', slot: h.slot, ...payload })
   }
 

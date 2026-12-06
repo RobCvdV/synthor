@@ -24,6 +24,7 @@ const music: GameMusic = {
     cascade: { instrument: 'Bell', notes: [69, 72, 74], at: 'row', rows: 2 },
     unlock: { instrument: 'Bell', notes: [76, 81], at: 'row', rows: 2 },
   },
+  sfx: { drop: { instrument: 'Pop', notes: [60, 62, 64, 67], voices: 3, at: 'now', rows: 1, velocity: 90 } },
 }
 
 /** A player that records what it's asked, and lets a test play rows and cues */
@@ -32,6 +33,8 @@ class FakePlayer implements ConductedPlayer {
   muted: number[] = []
   levels = new Map<number, number>()
   notes: { instrument: string; note: number; timing?: NoteTiming }[] = []
+  instrumentLevels = new Map<string, number>()
+  readonly instruments = [{ id: 'inst_bell', name: 'Bell' }, { id: 'inst_pop', name: 'Pop' }, { id: 'inst_kick', name: 'Kick' }]
   stopped = 0
   private rows = new Set<(e: RowEvent) => void>()
   private cues = new Set<(cue: Cue) => void>()
@@ -43,6 +46,7 @@ class FakePlayer implements ConductedPlayer {
   setTrackLevel(track: number, level: number) { this.levels.set(track, level) }
   trackLevel(track: number) { return this.levels.get(track) ?? 1 }
   playNote(instrument: string, note: number, timing?: NoteTiming) { this.notes.push({ instrument, note, timing }) }
+  setInstrumentLevel(instrument: string, level: number) { this.instrumentLevels.set(instrument, level) }
   position() { return { cue: 'x', row: this.row, rowsPerSecond: 8, beat: 0, beatPhase: 0, beatInBar: 0, bar: 0, barPhase: 0 } }
   timeUntil() { return 0.5 }
   onRow(l: (e: RowEvent) => void) { this.rows.add(l); return () => this.rows.delete(l) }
@@ -199,6 +203,23 @@ describe('GameConductor', () => {
     ])
     expect(conductor.snapshot()).toMatchObject({ section: 'chorus', level: 4 })
     expect(conductor.snapshot().visit!.stay).toBeGreaterThanOrEqual(Math.max(stay, 1 + 2))
+  })
+
+  it('plays sound effects in key, placed, only while the music plays', () => {
+    expect(conductor.sfx('drop', { pan: -0.5 })).toBe(false)
+    play()
+    expect(conductor.sfx('drop', { pan: -0.5, pitch: 1 })).toBe(true)
+    expect(conductor.sfx('drop')).toBe(true) // no pitch: drawn (random 0, the lowest)
+    expect(conductor.sfx('nothing')).toBe(false)
+    expect(player.notes).toEqual([
+      { instrument: 'Pop', note: 67, timing: { at: 'now', rows: 1, velocity: 90, pan: -0.5 } },
+      { instrument: 'Pop', note: 60, timing: { at: 'now', rows: 1, velocity: 90, pan: undefined } },
+    ])
+  })
+
+  it('sets the music and the sound effects their own levels', () => {
+    conductor.setLevels(0.8, 0.3)
+    expect(Object.fromEntries(player.instrumentLevels)).toEqual({ inst_bell: 0.8, inst_pop: 0.3, inst_kick: 0.8 })
   })
 
   it('plays stingers by name, only while the music plays', () => {

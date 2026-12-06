@@ -30,6 +30,9 @@ describe('game music references', () => {
     expect([out.fill?.cue, out.levelUp?.cue, out.fills?.[0].cue]).toEqual(['c', 'b', 'c'])
     expect(mapGameCues(game, (c) => c)).toEqual(game)
     expect(mapGameInstruments(game, renamed('Bell', 'Chime')).stingers.s.instrument).toBe('Chime')
+    const withSfx = { ...game, sfx: { drop: { instrument: 'Bell', notes: [60], voices: 2, at: 'now' as const, rows: 1 } } }
+    expect(mapGameInstruments(withSfx, renamed('Bell', 'Chime')).sfx?.drop.instrument).toBe('Chime')
+    expect(mapGameInstruments(game, renamed('Bell', 'Chime'))).not.toHaveProperty('sfx')
   })
 
   it('finds what a name means: an arranged section before a pattern', () => {

@@ -15,16 +15,19 @@ export interface LiveSlotValues {
   values: number[]
 }
 
-/** Slot values for a live note, or null when a drum kit has no sound for it. */
+/** Slot values for a live note, or null when a drum kit has no sound for it. `pan` is −1 (left) to 1 (right). */
 export function liveSlotValues(
   layout: InstrumentSlotLayout,
   inst: Instrument,
   note: number,
   velocity: number,
   gateOn: boolean,
+  pan = 0,
 ): LiveSlotValues | null {
   const values = neutralSlotValues(layout)
   const vol = Math.max(0, Math.min(1, velocity / 127))
+  // the slot's panning signal runs 0 (left) to 1 (right)
+  const panning = (Math.max(-1, Math.min(1, pan)) + 1) / 2
 
   if (layout.isDrumkit) {
     if (inst.kind !== 'drumkit') return null
@@ -35,12 +38,14 @@ export function liveSlotValues(
     values[d] = gateOn ? 1 : 0
     values[drumSounds + d] = midiToFreq(slot.baseNote + (note - slot.note))
     values[2 * drumSounds + DRUMKIT_CH.vol] = vol
+    values[2 * drumSounds + DRUMKIT_CH.panning] = panning
     return { gates: drumSounds, values }
   }
 
   values[REGULAR_CH.gate] = gateOn ? 1 : 0
   values[REGULAR_CH.freq] = midiToFreq(note)
   values[REGULAR_CH.vol] = vol
+  values[REGULAR_CH.panning] = panning
   return { gates: 1, values }
 }
 

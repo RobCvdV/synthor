@@ -48,6 +48,15 @@ describe('liveSlotValues', () => {
     expect(v.values[3]).toBeCloseTo(midiToFreq(49)) // baseNote 48 + 1 key above 38
     expect(v.values[4 + DRUMKIT_CH.vol]).toBe(1)
     expect(liveSlotValues(layout, kit, 20, 127, true)).toBeNull() // below every drum
+    expect(liveSlotValues(layout, kit, 36, 127, true, 1)!.values[4 + DRUMKIT_CH.panning]).toBe(1)
+  })
+
+  it('places a note left to right, the slot holding it there on release too', () => {
+    const inst = newModularInstrument('Pop')
+    const layout = computeSlotLayouts(docWith(inst)).find((l) => l.instId === inst.id)!
+    const pan = (p: number, on = true) => liveSlotValues(layout, inst, 60, 127, on, p)!.values[REGULAR_CH.panning]
+    expect([pan(-1), pan(0), pan(0.5), pan(1), pan(3)]).toEqual([0, 0.5, 0.75, 1, 1])
+    expect(pan(-1, false)).toBe(0)
   })
 })
 

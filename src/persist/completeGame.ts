@@ -4,7 +4,7 @@
  * dropped (a section, a mood, a stinger…), so a conductor never asks for music the song lacks.
  * Cues and instruments are referenced by id or name, as the player resolves them.
  */
-import type { DjRules, GameFill, GameMood, GameMusic, GameSection, GameStinger } from '../domain/gameMusic'
+import type { DjRules, GameFill, GameMood, GameMusic, GameSection, GameSfx, GameStinger } from '../domain/gameMusic'
 import { DEFAULT_DJ_RULES, PLAY_MOOD } from '../domain/gameMusic'
 
 type Rec = Record<string, unknown>
@@ -20,6 +20,9 @@ export interface GameRefs {
 
 
 const AT: GameStinger['at'][] = ['row', 'beat', 'bar']
+const SFX_AT: GameSfx['at'][] = ['now', 'row', 'beat']
+/** Voices a sound effect may take: each is a voice the song always runs */
+const MAX_SFX_VOICES = 8
 const GOES: GameFill['goes'][] = ['up', 'level', 'down']
 
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -75,6 +78,18 @@ function completeStinger(raw: Rec): GameStinger {
   })
 }
 
+function completeSfx(raw: Rec): GameSfx {
+  return defined({
+    ...raw,
+    instrument: raw.instrument as string,
+    notes: arrOf(raw.notes).filter(isNum),
+    voices: clamp(count(raw.voices, 2), 1, MAX_SFX_VOICES),
+    at: SFX_AT.find((at) => at === raw.at) ?? 'now',
+    rows: count(raw.rows, 1),
+    velocity: isNum(raw.velocity) ? clamp(raw.velocity, 0, 127) : undefined,
+  })
+}
+
 /** The completed settings, or undefined when there are none */
 export function completeGame(raw: unknown, refs: GameRefs): GameMusic | undefined {
   if (!isRec(raw)) return undefined
@@ -109,6 +124,14 @@ export function completeGame(raw: unknown, refs: GameRefs): GameMusic | undefine
   const stingers: Record<string, GameStinger> = {}
   for (const [name, s] of Object.entries(recOf(raw.stingers))) {
     if (isRec(s) && typeof s.instrument === 'string' && refs.instruments.has(s.instrument)) stingers[name] = completeStinger(s)
+  }
+
+  let sfx: Record<string, GameSfx> | undefined
+  if (raw.sfx !== undefined) {
+    sfx = {}
+    for (const [name, s] of Object.entries(recOf(raw.sfx))) {
+      if (isRec(s) && typeof s.instrument === 'string' && refs.instruments.has(s.instrument)) sfx[name] = completeSfx(s)
+    }
   }
 
   const fills = raw.fills === undefined ? undefined : arrOf(raw.fills)
@@ -160,5 +183,6 @@ export function completeGame(raw: unknown, refs: GameRefs): GameMusic | undefine
       }
       : undefined,
     stingers,
+    sfx,
   })
 }

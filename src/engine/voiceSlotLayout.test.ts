@@ -43,6 +43,26 @@ describe('computeSlotLayouts', () => {
     expect(computeSlotLayouts(doc)).toEqual([])
   })
 
+  it(`gives a game's sound-effect instruments their voices, by id or name, tracks or not`, () => {
+    const pop = newSynth('Pop')
+    const lead = newSynth('Lead')
+    const track = newTrack(lead.id, 64)
+    const pattern: Pattern = { id: 'pat_1', name: 'P1', length: 64, trackIds: [track.id] }
+    const doc = makeDoc({ [pop.id]: pop, [lead.id]: lead }, { [track.id]: track }, { [pattern.id]: pattern })
+    const sfx = (instrument: string, voices: number) => ({ instrument, notes: [60], voices, at: 'now' as const, rows: 1 })
+    doc.game = {
+      bar: 16,
+      song: { start: '', sections: [] },
+      dj: { groups: {}, phraseBars: 4, fadeBars: 2, stays: [4] },
+      moods: {},
+      drops: {},
+      stingers: {},
+      sfx: { drop: sfx('Pop', 3), zap: sfx(lead.id, 2), gone: sfx('Nobody', 4) },
+    }
+    const slots = Object.fromEntries(computeSlotLayouts(doc).map((l) => [l.instId, l.slotCount]))
+    expect(slots).toEqual({ [pop.id]: 3, [lead.id]: 2 })
+  })
+
   it('computes 1 slot for an instrument used once in one pattern', () => {
     const inst = newSynth('Bass')
     const track = newTrack(inst.id, 64)
