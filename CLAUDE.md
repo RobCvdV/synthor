@@ -8,6 +8,7 @@ Modular web-based tracker synth on Elementary Audio. React + TypeScript + Vite +
 - `npm test` — vitest (engine/store logic), `npm run test:watch` while iterating
 - `npm run typecheck` — `tsc --noEmit`
 - `npm run build` — typecheck + vite build; `npm run deploy` publishes (don't run unasked)
+- `node scripts/run-ts.mjs <script.ts> [args]` — runs a TS script through Vite's SSR loader (no extra TS runner): `scripts/render-song.ts` renders a song's sections offline (WAV/MP3, loudness, CPU; `--stems` for per-track levels), `scripts/in-sides.ts` builds the In Sides game set
 
 Product intent and planned work live in `docs/` (`VISION`, `FEATURES`, `ROADMAP`) — this file is rules only.
 
@@ -43,6 +44,7 @@ Chains are ordered; each hop is verified. Skipping the tail is how features half
 | Save / load / project format | `persist/serialize.ts`: bump `CURRENT_SCHEMA_VERSION` **and** add the `migrate` case. A new entity field also gets its default in `persist/completeDoc.ts`, which completes every loaded document (songs, library items, instrument files) and drops references that can't resolve |
 | Instrument files / instrument library | `domain/instrumentBundle.ts` (collect + insert with fresh ids) → `persist/instrumentFile.ts` (`.synthinst`, migrated like songs) → `persist/instrumentLibrary.ts` (`instruments/<id>/`) → `ui/instrumentActions.ts` → `ui/library/` dialogs. Song instruments keep `library` (category, tags, the library id they came from); bundles strip it and files/library items carry it as metadata, so set it again when inserting |
 | Sample library | `persist/sampleLibrary.ts` (`samples/<id>/sample.json` + the original audio file) → `ui/sampleActions.ts` → `ui/SampleToolbar.tsx`. Song samples keep `library` like instruments do (shared `LibraryInfo`, `patchLibraryInfo`); instrument bundles strip it from their samples. Both libraries share `domain/library.ts` and the `ui/library/` dialogs through a `LibrarySource` |
+| Song written in code (game song sets) | `domain/presets/inSides/` (`notation.ts` writes parts, `set.ts` the 13-track contract and game settings, a `SongSpec` per song in `songs/`) → `inSides.test.ts` (contract, key, chain, simulated game, loudness) → rebuild `songs/in-sides.synthor` with `scripts/in-sides.ts`. See `docs/IN_SIDES.md` |
 | Factory (built-in) instrument | a `patch(...)` entry in `domain/presets/factoryInstruments.ts` (written with `presets/patchBuilder`) → its loudness target in `engine/factoryPresets.test.ts` if it isn't −10 dB, then set its `level` until that test passes. `persist/factoryLibrary.ts` seeds new ids into the library on the next start (the `instruments/.factory.json` manifest keeps deleted ones deleted) |
 | Sample editor process (slider, heard while tuning) | pure DSP in `audio/sampleEdit.ts` / `audio/sampleProcess.ts` → a `LIVE_PROCESSES` entry in `ui/sampleEditor/liveProcesses.ts` → its `PROCESS_CHOICES` option in `EditorToolbar`. The panel, preview swap and audition come for free |
 | Sample import / edit / storage | `audio/sampleLoader.ts`, `audio/sampleEdit.ts` (pure edits + resampling), `audio/cycle.ts` (pitch detection, single cycles), `persist/sampleStorage.ts` (OPFS) |

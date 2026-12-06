@@ -26,14 +26,14 @@ const BANDPASS = 2
 const MULTIPLY = 1
 
 /** An ADSR driven by the voice's gate. */
-function env(b: PatchBuilder, attack: number, decay: number, sustain: number, release: number): ModuleRef {
+export function env(b: PatchBuilder, attack: number, decay: number, sustain: number, release: number): ModuleRef {
   const e = b.add('adsr', { attack, decay, sustain, release })
   b.wire(b.gate, e, 'gate')
   return e
 }
 
 /** `src` through a gain shaped by `envelope`. */
-function vca(b: PatchBuilder, src: ModuleRef, envelope: ModuleRef, level = 1): ModuleRef {
+export function vca(b: PatchBuilder, src: ModuleRef, envelope: ModuleRef, level = 1): ModuleRef {
   const g = b.add('gain', { level })
   b.wire(src, g, 'in')
   b.wire(envelope, g, 'mod')
@@ -41,26 +41,26 @@ function vca(b: PatchBuilder, src: ModuleRef, envelope: ModuleRef, level = 1): M
 }
 
 /** An oscillator tracking the played note. */
-function osc(b: PatchBuilder, params: Record<string, number>): ModuleRef {
+export function osc(b: PatchBuilder, params: Record<string, number>): ModuleRef {
   const o = b.add('osc', params)
   b.wire(b.note, o, 'freq')
   return o
 }
 
 /** Sums `sources` (up to four) through a mix module. */
-function mix(b: PatchBuilder, ...sources: ModuleRef[]): ModuleRef {
+export function mix(b: PatchBuilder, ...sources: ModuleRef[]): ModuleRef {
   const m = b.add('mix')
   sources.forEach((s, i) => b.wire(s, m, 'abcd'[i]))
   return m
 }
 
-function toOutput(b: PatchBuilder, left: ModuleRef | PortRef, right?: ModuleRef | PortRef): void {
+export function toOutput(b: PatchBuilder, left: ModuleRef | PortRef, right?: ModuleRef | PortRef): void {
   b.wire(left, b.output, 'inL')
   if (right) b.wire(right, b.output, 'inR')
 }
 
 /** Mono `src` spread to both outputs through a stereo-width module. */
-function widen(b: PatchBuilder, src: ModuleRef, width: number): void {
+export function widen(b: PatchBuilder, src: ModuleRef, width: number): void {
   const w = b.add('width', { width })
   b.wire(src, w, 'in')
   b.wire(src, w, 'inR')
