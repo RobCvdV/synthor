@@ -1,4 +1,4 @@
-import { PLAY_MOOD, type GameMusic, type GameSection, type GameStinger } from '../domain/gameMusic'
+import { PLAY_MOOD, peakFrom, type GameMusic, type GameSection, type GameStinger } from '../domain/gameMusic'
 import type { CueStep } from '../player/cues'
 import {
   cascadeNotes, fillCues, fillPlan, layersFor, levelUpPlan, nthNote, planChange, sectionFor, targetFor,
@@ -130,7 +130,7 @@ export class GameConductor {
     this.state.progress = progress
     // the end of the level is near (the player got it there): on the next bar, on to the peak
     const section = sectionFor(this.music, this.state.section)
-    const peak = this.music.song.peak?.cue
+    const peak = peakFrom(this.music, section)
     const leadsThere = section && !section.transition && section.energy < PEAK_ENERGY
       && (!section.next || section.next.includes(peak!))
     if (this.headingForPeak && this.visit && leadsThere && section.cue !== peak) {
@@ -325,10 +325,10 @@ export class GameConductor {
     if (section.energy >= PEAK_ENERGY) this.energy = onEvent(this.energy, { kind: 'peakEnded' })
     this.sectionNoise = (this.random() - 0.5) * 0.6
     const target = this.liveEnergy
-    const { peak } = this.music.song
-    const prefer = this.headingForPeak ? peak?.cue : undefined
+    const peak = peakFrom(this.music, section)
+    const prefer = this.headingForPeak ? peak : undefined
     const next = chooseSection(this.music.song.sections, section, target, this.recentSections, this.random, prefer)
-    if (next.cue === peak?.cue) this.peakedLevel = this.state.level
+    if (next.cue === peak) this.peakedLevel = this.state.level
     this.recentSections = [section.cue, ...this.recentSections].slice(0, RECENT_SECTIONS)
     this.state.section = next.cue
     // after a build-up (a transition) the next section lands full

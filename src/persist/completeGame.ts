@@ -48,6 +48,7 @@ function completeSection(raw: Rec, refs: GameRefs, groups: Set<string>): GameSec
     next: raw.next === undefined ? undefined : arrOf(raw.next).filter((c): c is string => typeof c === 'string'),
     via: typeof raw.via === 'string' && refs.cues.has(raw.via) ? raw.via : undefined,
     muted: raw.muted === undefined ? undefined : tracksOf(raw.muted),
+    peak: typeof raw.peak === 'string' ? raw.peak : undefined,
   })
 }
 
@@ -87,7 +88,11 @@ export function completeGame(raw: unknown, refs: GameRefs): GameMusic | undefine
     .filter((s): s is Rec => isRec(s) && resolves(s.cue))
     .map((s) => completeSection(s, refs, groups))
   const cues = new Set(sections.map((s) => s.cue))
-  for (const s of sections) if (s.next) s.next = s.next.filter((c) => cues.has(c))
+  for (const s of sections) {
+    if (s.next) s.next = s.next.filter((c) => cues.has(c))
+    // a way into the peak is one of the song's sections
+    if (s.peak !== undefined && !cues.has(s.peak)) delete s.peak
+  }
   const start = typeof song.start === 'string' && cues.has(song.start) ? song.start : (sections[0]?.cue ?? '')
   const peak = recOf(song.peak)
 

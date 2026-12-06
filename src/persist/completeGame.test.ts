@@ -16,7 +16,7 @@ const complete: GameMusic = {
     start: 'verse',
     sections: [
       { cue: 'verse', energy: 2, bars: 4, toys: ['drums'], next: ['chorus'] },
-      { cue: 'chorus', energy: 5, bars: 8, via: 'fill', muted: [3], transition: false },
+      { cue: 'chorus', energy: 5, bars: 8, via: 'fill', muted: [3], transition: false, peak: 'verse' },
     ],
     peak: { cue: 'chorus', from: 0.8 },
   },
@@ -58,6 +58,7 @@ describe('completeGame', () => {
     raw.song.sections[1].next = ['chorus', 'gone']
     raw.song.sections[1].toys = ['drums', 'strings']
     raw.song.sections[2].via = 'gone'
+    raw.song.sections[1].peak = 'menu' // music, but not one of the sections
     raw.moods.gameOver = { cue: 'gone' }
     raw.moods.menu.hit = 'gone'
     raw.moods.play = { cue: 'verse' }
@@ -73,6 +74,8 @@ describe('completeGame', () => {
     expect(game.song.sections.map((s) => s.cue)).toEqual(['verse', 'chorus'])
     expect(game.song.sections[0]).toMatchObject({ next: ['chorus'], toys: ['drums'] })
     expect(game.song.sections[1].via).toBeUndefined()
+    expect(game.song.sections[0].peak).toBeUndefined()
+    expect(game.song.sections[1].peak).toBe('verse')
     expect(Object.keys(game.moods)).toEqual(['menu', 'danger'])
     expect(game.moods.menu).toEqual({ cue: 'menu' })
     expect(game.fill).toBeUndefined()

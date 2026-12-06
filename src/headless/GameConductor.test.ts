@@ -181,6 +181,26 @@ describe('GameConductor', () => {
     expect(player.lastCues).toEqual(['pre'])
   })
 
+  it('heads for a section\'s own way into the peak (a project of several songs)', () => {
+    conductor.dispose()
+    // Two songs: the second song's verse has its own pre-chorus.
+    const sections = [
+      { cue: 'verse', energy: 2, bars: 2, next: ['pre', 'verse B'] },
+      { cue: 'pre', energy: 3.5, bars: 1, transition: true, next: ['chorus'] },
+      { cue: 'chorus', energy: 5, bars: 2, next: ['verse'] },
+      { cue: 'verse B', energy: 2, bars: 2, next: ['pre B', 'verse'], peak: 'pre B' },
+      { cue: 'pre B', energy: 3.5, bars: 1, transition: true, next: ['chorus'] },
+    ]
+    const song = { start: 'verse B', sections, peak: { cue: 'pre', from: 0.85 } }
+    conductor = new GameConductor(player, { ...music, song }, { random: () => 0 })
+    play()
+    player.bars(1)
+    conductor.setProgress(1, 0.9)
+    expect(conductor.snapshot().due).toBe(true)
+    player.bars(1)
+    expect(player.lastCues).toEqual(['pre B'])
+  })
+
   it(`doesn't cut a peak short on a level-up: it celebrates in it and plays on`, () => {
     play()
     conductor.levelUp(2) // verse → pre

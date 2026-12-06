@@ -25,6 +25,12 @@ export interface GameSection {
   via?: string
   /** Track #s (1-based) silent while it plays */
   muted?: number[]
+  /**
+   * The way into the peak from here, when not `song.peak.cue`: a project
+   * holding several songs gives each song's sections their own pre-chorus.
+   * Heads there from `song.peak.from` like the song's own
+   */
+  peak?: string
 }
 
 /** The music for one of the game's moods (anything but `play`, which is the sections) */
@@ -113,6 +119,11 @@ export interface GameMusic {
   stingers: Record<string, GameStinger>
 }
 
+/** The way into the peak from `section`: its own, else the song's */
+export function peakFrom(game: GameMusic, section: GameSection | undefined): string | undefined {
+  return section?.peak ?? game.song.peak?.cue
+}
+
 /** The mood that is the song's sections */
 export const PLAY_MOOD = 'play'
 
@@ -134,6 +145,7 @@ export function mapGameCues(game: GameMusic, map: (cue: string) => string): Game
         cue: map(s.cue),
         ...(s.next ? { next: s.next.map(map) } : {}),
         ...(s.via !== undefined ? { via: map(s.via) } : {}),
+        ...(s.peak !== undefined ? { peak: map(s.peak) } : {}),
       })),
     },
     moods,

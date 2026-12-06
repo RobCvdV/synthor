@@ -153,6 +153,9 @@ exports[`GameSettings > shows every part of the settings 1`] = `
               Via
             </th>
             <th>
+              Peak via
+            </th>
+            <th>
               Muted
             </th>
             <th />
@@ -253,6 +256,19 @@ exports[`GameSettings > shows every part of the settings 1`] = `
                   value="Pattern 01"
                 >
                   Pattern 01
+                </option>
+              </select>
+            </td>
+            <td>
+              <select
+                aria-label="Its way into the peak, when not the song's (a project of several songs)"
+                class="select small"
+                title="Its way into the peak, when not the song's (a project of several songs)"
+              >
+                <option
+                  value=""
+                >
+                  song's
                 </option>
               </select>
             </td>

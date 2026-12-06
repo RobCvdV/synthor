@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createDefaultDoc } from './factory'
-import { cueNamed, instrumentNamed, mapGameCues, mapGameInstruments, renamed, type GameMusic } from './gameMusic'
+import { cueNamed, instrumentNamed, mapGameCues, mapGameInstruments, peakFrom, renamed, type GameMusic } from './gameMusic'
 
 const game: GameMusic = {
   bar: 16,
   intro: 'a',
   song: {
     start: 'a',
-    sections: [{ cue: 'a', energy: 2, bars: 4, next: ['b', 'a'], via: 'a' }, { cue: 'b', energy: 3, bars: 4 }],
+    sections: [{ cue: 'a', energy: 2, bars: 4, next: ['b', 'a'], via: 'a' }, { cue: 'b', energy: 3, bars: 4, peak: 'a' }],
     peak: { cue: 'a', from: 0.85 },
   },
   dj: { groups: {}, phraseBars: 4, fadeBars: 2, stays: [4] },
@@ -25,11 +25,17 @@ describe('game music references', () => {
     expect(out.intro).toBe('c')
     expect(out.song.start).toBe('c')
     expect(out.song.peak).toEqual({ cue: 'c', from: 0.85 })
-    expect(out.song.sections).toEqual([{ cue: 'c', energy: 2, bars: 4, next: ['b', 'c'], via: 'c' }, { cue: 'b', energy: 3, bars: 4 }])
+    expect(out.song.sections).toEqual([{ cue: 'c', energy: 2, bars: 4, next: ['b', 'c'], via: 'c' }, { cue: 'b', energy: 3, bars: 4, peak: 'c' }])
     expect(out.moods.menu).toEqual({ cue: 'c', hit: 'b' })
     expect([out.fill?.cue, out.levelUp?.cue, out.fills?.[0].cue]).toEqual(['c', 'b', 'c'])
     expect(mapGameCues(game, (c) => c)).toEqual(game)
     expect(mapGameInstruments(game, renamed('Bell', 'Chime')).stingers.s.instrument).toBe('Chime')
+  })
+
+  it('finds the way into the peak: a section\'s own, else the song\'s', () => {
+    expect(peakFrom(game, game.song.sections[1])).toBe('a')
+    expect(peakFrom({ ...game, song: { ...game.song, peak: { cue: 'b', from: 0.9 } } }, game.song.sections[0])).toBe('b')
+    expect(peakFrom({ ...game, song: { ...game.song, peak: undefined } }, undefined)).toBeUndefined()
   })
 
   it('finds what a name means: an arranged section before a pattern', () => {

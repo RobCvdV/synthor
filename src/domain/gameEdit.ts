@@ -72,11 +72,12 @@ export function parseNotes(text: string): number[] {
   })
 }
 
-/** A section's cue becomes `to` everywhere the settings follow it: the song's grammar, its start and peak */
+/** A section's cue becomes `to` everywhere the settings follow it: the song's grammar, its start and peaks */
 export function retargetSection(game: GameMusic, from: string, to: string): void {
   for (const s of game.song.sections) {
     if (s.cue === from) s.cue = to
     if (s.next) s.next = s.next.map((c) => (c === from ? to : c))
+    if (s.peak === from) s.peak = to
   }
   if (game.song.start === from) game.song.start = to
   if (game.song.peak?.cue === from) game.song.peak.cue = to
@@ -85,7 +86,10 @@ export function retargetSection(game: GameMusic, from: string, to: string): void
 /** Take a section out, and every way into it */
 export function removeSection(game: GameMusic, cue: string): void {
   game.song.sections = game.song.sections.filter((s) => s.cue !== cue)
-  for (const s of game.song.sections) if (s.next) s.next = s.next.filter((c) => c !== cue)
+  for (const s of game.song.sections) {
+    if (s.next) s.next = s.next.filter((c) => c !== cue)
+    if (s.peak === cue) delete s.peak
+  }
   if (game.song.start === cue) game.song.start = game.song.sections[0]?.cue ?? ''
   if (game.song.peak?.cue === cue) delete game.song.peak
 }

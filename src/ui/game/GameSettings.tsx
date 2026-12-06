@@ -86,7 +86,7 @@ function SectionsBlock({ game, cues }: { game: GameMusic; cues: string[] }) {
       hint="What the game moves between. Energy 1 (sparse) to 5 (everything); a visit lasts a few times its bars. Next: what may follow (any when none)."
       add={free === undefined ? undefined : () => edit((g) => { g.song.sections.push({ cue: free, energy: 3, bars: 4 }) })}
     >
-      <Table head={['Cue', 'Energy', 'Bars', 'Transition', 'DJ parts', 'Next', 'Via', 'Muted', '']}>
+      <Table head={['Cue', 'Energy', 'Bars', 'Transition', 'DJ parts', 'Next', 'Via', 'Peak via', 'Muted', '']}>
         {game.song.sections.map((sec, i) => (
           <tr key={sec.cue}>
             <td>
@@ -104,6 +104,11 @@ function SectionsBlock({ game, cues }: { game: GameMusic; cues: string[] }) {
             <td>
               <ChoiceField title="Played once on the way in" value={sec.via} choices={cues} none="—"
                 onChange={(v) => edit((g) => { if (v) g.song.sections[i].via = v; else delete g.song.sections[i].via })} />
+            </td>
+            <td>
+              <ChoiceField title="Its way into the peak, when not the song's (a project of several songs)" value={sec.peak}
+                choices={sectionCues.filter((c) => c !== sec.cue)} none="song's"
+                onChange={(v) => edit((g) => { if (v) g.song.sections[i].peak = v; else delete g.song.sections[i].peak })} />
             </td>
             <td><TracksField title="Muted track #s" value={sec.muted ?? []} onCommit={(t) => edit((g) => { if (t.length) g.song.sections[i].muted = t; else delete g.song.sections[i].muted })} /></td>
             <td><RemoveButton title={`Remove ${sec.cue}`} onClick={() => edit((g) => removeSection(g, sec.cue))} /></td>

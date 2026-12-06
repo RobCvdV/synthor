@@ -71,6 +71,15 @@ describe('editing game settings', () => {
     expect(g.song.start).toBe('chorus')
   })
 
+  it('takes a section\'s own way into the peak along when that section moves or goes', () => {
+    const g = game()
+    g.song.sections[2].peak = 'pre'
+    retargetSection(g, 'pre', 'fill-in')
+    expect(g.song.sections[2].peak).toBe('fill-in')
+    removeSection(g, 'fill-in')
+    expect(g.song.sections[1].peak).toBeUndefined()
+  })
+
   it('renames and removes DJ parts in the sections that play with them', () => {
     const g = game()
     renameGroup(g, 'drums', 'beat')
