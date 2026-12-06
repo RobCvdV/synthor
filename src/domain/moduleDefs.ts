@@ -161,7 +161,7 @@ export const MODULE_DEFS: Record<ModuleType, ModuleDef> = {
     inlets: [],
     outlets: ['out'],
     params: [
-      { key: 'mode', label: 'Mode', min: 0, max: 1, default: 0, step: 1, enumLabels: ['normal', 'pink'] },
+      { key: 'mode', label: 'Mode', min: 0, max: 1, default: 0, step: 1, enumLabels: ['normal', 'pink'], structural: true },
       { key: 'level', label: 'Level', min: 0, max: 2, default: 1, step: 0.01 },
     ],
   },

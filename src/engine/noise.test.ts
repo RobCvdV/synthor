@@ -76,16 +76,27 @@ async function renderBlocks(pair: { left: NodeRepr_t; right: NodeRepr_t }, block
 }
 
 describe('noise module', () => {
-  it('builds white and pink branches in parallel with voice-scoped keys', () => {
-    const refs = mockParamRefs()
-    const { left } = compile(makeNoisePatch({ mode: 0, level: 1 }), refs)
-    const rands: string[] = []
-    walkAll(left, (n) => {
-      if (n.kind === 'rand') rands.push(((n.props as Record<string, unknown> | undefined)?.key as string) ?? '')
-    })
-    // Unkeyed rands hash identically per voice and would share one RNG stream.
-    // (Shared subtrees are visited more than once — compare the key set.)
-    expect(new Set(rands)).toEqual(new Set(['voice:nz:noise', 'voice:nz:pink']))
+  it('builds only the chosen generator, with a voice-scoped key', () => {
+    const rands = (mode: number) => {
+      const out: string[] = []
+      walkAll(compile(makeNoisePatch({ mode, level: 1 })).left, (n) => {
+        if (n.kind === 'rand') out.push(((n.props as Record<string, unknown> | undefined)?.key as string) ?? '')
+      })
+      // Unkeyed rands hash identically per voice and would share one RNG stream.
+      return new Set(out)
+    }
+    expect(rands(0)).toEqual(new Set(['voice:nz:noise']))
+    expect(rands(1)).toEqual(new Set(['voice:nz:pink']))
+  })
+
+  it('white noise needs no dcblock; only pink gets one', () => {
+    const kinds = (mode: number) => {
+      const out = new Set<string>()
+      walkAll(compile(makeNoisePatch({ mode, level: 1 })).left, (n) => out.add(n.kind as string))
+      return out
+    }
+    expect(kinds(0).has('pole')).toBe(false)
+    expect(kinds(0).has('select')).toBe(false)
   })
 
   it('the pink branch runs its 3-pole shaping filter', () => {
@@ -95,10 +106,10 @@ describe('noise module', () => {
     expect(kinds).toContain('pole')
   })
 
-  it('registers live refs for mode and level', () => {
+  it('registers a live ref for level; the mode is compiled in', () => {
     const refs = mockParamRefs()
     compile(makeNoisePatch({ mode: 0, level: 1 }), refs)
-    expect(refs.keys.has('i1:nz:mode')).toBe(true)
+    expect(refs.keys.has('i1:nz:mode')).toBe(false)
     expect(refs.keys.has('i1:nz:level')).toBe(true)
   })
 

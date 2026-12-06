@@ -350,15 +350,14 @@ export function compileModular(
       }
 
       case 'noise': {
-        const mode = kconst(key('mode'), p.mode ?? 0)
         const level = kconst(key('level'), p.level ?? 1)
-        // Both generators run in the graph; the mode ref picks. Explicit
+        // The mode is structural: only the chosen generator is built (pink
+        // noise's shaping filters cost as much as a small voice). Explicit
         // voice-scoped keys: an unkeyed rand has no inputs, so every voice
-        // would hash identically and share one RNG stream.
-        const normal = el.noise({ key: `${keyPrefix}:${m.id}:noise` })
-        const pink = el.pinknoise({ key: `${keyPrefix}:${m.id}:pink` })
-        const src = el.select(el.le(mode, el.const({ value: 0.5 })), normal, pink)
-        return el.mul(el.dcblock(src), level)
+        // would hash identically and share one RNG stream. White noise has no
+        // DC; pink's filters can leave some, so only it gets a dcblock.
+        if (Math.round(p.mode ?? 0) === 1) return el.mul(el.dcblock(el.pinknoise({ key: `${keyPrefix}:${m.id}:pink` })), level)
+        return el.mul(el.noise({ key: `${keyPrefix}:${m.id}:noise` }), level)
       }
 
       case 'filter': {
