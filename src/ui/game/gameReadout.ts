@@ -70,11 +70,12 @@ export function partRows(snap: ConductorSnapshot, music: GameMusic): PartRow[] {
   }))
 }
 
-/** What the settings let the screen play: moods (play first), stingers by name, drops */
-export function gameButtons(music: GameMusic): { moods: string[]; stingers: string[]; drops: string[] } {
+/** What the settings let the screen play: moods (play first), stingers by name, drops, sound effects */
+export function gameButtons(music: GameMusic): { moods: string[]; stingers: string[]; drops: string[]; sfx: string[] } {
   return {
     moods: [PLAY_MOOD, ...Object.keys(music.moods)],
     stingers: Object.keys(music.stingers).filter((name) => !CONDUCTED_STINGERS.includes(name)),
     drops: Object.keys(music.drops),
+    sfx: Object.keys(music.sfx ?? {}),
   }
 }

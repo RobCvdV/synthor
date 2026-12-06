@@ -162,6 +162,17 @@ for `song.peak.cue`, the way into the chorus, once per level. A level-up lets
 a transition play out and celebrates inside a peak section (a fill in place,
 another pass of it), so the breath comes after the chorus, not instead of it.
 
+**Sound effects on song instruments** (done): `doc.game.sfx` names effects a
+game plays (a block landing, a swap…) on instruments of the song: the notes
+each may play (in key), the voices its instrument gets (`computeSlotLayouts`
+gives them, tracks or not, so effects overlap), and when they land. A live
+note takes a pan, so an effect is placed where it happens on screen; route
+the instrument to a channel for its echo and reverb. `GameConductor.sfx(name,
+{ pitch, pan })` plays one and says false when the song has none (the game
+falls back to its own sound); `setLevels(music, sfx)` gives a game's two
+volume settings to the music's and the effects' instruments. The Game screen
+edits them (Effects) and plays them (a random pitch and place).
+
 Settings name cues and instruments by id or name; renaming a section, pattern
 or instrument rewrites the names that meant it (`mapGameCues`,
 `mapGameInstruments` from the rename ops), so a rename never drops part of

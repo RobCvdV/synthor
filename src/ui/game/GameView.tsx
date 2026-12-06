@@ -139,6 +139,16 @@ export function GameView({ simulator = gameSimulator() }: { simulator?: GameSimu
             ))}
           </div>
         )}
+        {buttons.sfx.length > 0 && (
+          <>
+            <h3 className={s.heading}>Effects</h3>
+            <div className={s.row}>
+              {buttons.sfx.map((name) => (
+                <Button key={name} size="sm" disabled={!running} onClick={() => simulator.sfx(name)} title="At a random pitch and place">{name}</Button>
+              ))}
+            </div>
+          </>
+        )}
 
         <h3 className={s.heading}>Level</h3>
         <label className={s.slider}>

@@ -69,6 +69,8 @@ describe('gameReadout', () => {
   })
 
   it('offers the moods, the stingers a game plays by name, and the drops', () => {
-    expect(gameButtons(music)).toEqual({ moods: ['play', 'menu', 'danger'], stingers: ['unlock'], drops: ['penalty'] })
+    expect(gameButtons(music)).toEqual({ moods: ['play', 'menu', 'danger'], stingers: ['unlock'], drops: ['penalty'], sfx: [] })
+    const drop = { instrument: 'Pop', notes: [60], voices: 2, at: 'now' as const, rows: 1 }
+    expect(gameButtons({ ...music, sfx: { drop } }).sfx).toEqual(['drop'])
   })
 })
